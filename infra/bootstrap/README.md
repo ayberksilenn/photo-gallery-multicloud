@@ -5,16 +5,17 @@ Bu klasör, CI'ın çalışabilmesi için gereken **ön koşulları** oluşturur
 | Stack | Oluşturulanlar |
 | --- | --- |
 | `azure/` | `rg-photo-gallery-tfstate` + state storage account (yalnızca Entra ID erişimi, anahtar kapalı, versioning açık), `rg-photo-gallery` (uygulama RG'si), GitHub Actions için Entra uygulaması + federated credential'lar (`main` ve `pull_request`), RG'ye kapsamlı RBAC rolleri, Microsoft Graph `Application.ReadWrite.OwnedBy` izni (admin consent), isteğe bağlı bütçe alarmı |
-| `aws/` | State bucket'ı (`use_lockfile` ile S3 yerel kilitleme, versioning, TLS zorunlu), GitHub OIDC sağlayıcısı, yalnızca bu repo için `main` ve PR'lara güvenen IAM rolü (izinler `photo-gallery-*` kaynaklarıyla sınırlı), isteğe bağlı bütçe alarmı |
+| `gcp/` | Gerekli API'lerin açılması, state bucket'ı (`<proje>-tfstate`, versioning, public erişim engelli; GCS backend kilitlemeyi kendisi yapar), GitHub için Workload Identity Federation havuzu + sağlayıcısı (yalnızca bu repo, `main` ve PR'lar), `github-actions` servis hesabı ve rolleri |
 
 Bootstrap state'i **yereldir** (tavuk-yumurta problemi: remote backend'i bu stack oluşturuyor).
 `*.tfstate` dosyaları gitignore'dadır; kaybolmamaları için yedekleyin.
 
 ## Elle yapılan adımlar (sırasıyla)
 
-1. **Hesaplar:** Azure (kişisel hesap: dizinin Global Administrator'ı olmak gerekir), AWS, GitHub, Google Analytics.
-2. **Araçlar:** `terraform >= 1.10`, `az`, `aws` (v2), `node 22+`, `git`, `gh`.
+1. **Hesaplar:** Azure (kişisel hesap: dizinin Global Administrator'ı olmak gerekir), Google Cloud, GitHub, Google Analytics.
+2. **Araçlar:** `terraform >= 1.10`, `az`, `gcloud`, `node 22+`, `git`, `gh`.
 3. **GitHub reposu:** `gh auth login`, ardından `gh repo create <kullanıcı>/photo-gallery-multicloud --public --source . --push`.
+   Settings → *Code security* altında **Secret scanning** ve **Push protection** açık olmalı.
 4. **Azure bootstrap:**
    ```powershell
    az login
@@ -22,32 +23,42 @@ Bootstrap state'i **yereldir** (tavuk-yumurta problemi: remote backend'i bu stac
    cd infra/bootstrap/azure
    copy terraform.tfvars.example terraform.tfvars   # değerleri doldurun
    terraform init
-   terraform apply
+   terraform plan -out=tfplan
+   terraform apply tfplan
    ```
-5. **AWS bootstrap:** Konsol hesabınızla CLI'a giriş yapın, kimlik bilgilerini Terraform için ortama aktarın:
+5. **GCP projesi (elle):** Terraform'un proje oluşturması kuruluş (organization) ya da faturalandırma hesabı
+   üzerinde ek yetki gerektirdiği için proje **konsoldan** açılır:
+   - console.cloud.google.com → *New project* (ör. `photo-gallery-<rastgele>`), proje ID'sini not edin.
+   - *Billing* → projeye faturalandırma hesabını bağlayın (Cloud Run functions, Cloud Build ve Eventarc
+     faturalandırma ister; kullanım ücretsiz kota / deneme kredisi içinde kalır). İsteğe bağlı: *Budgets & alerts*
+     ile 1 USD bütçe alarmı.
+6. **GCP bootstrap:**
    ```powershell
-   aws login                                   # (ya da: aws configure sso / aws configure)
-   aws configure export-credentials --format powershell | Invoke-Expression
-   aws sts get-caller-identity
-   cd infra/bootstrap/aws
+   gcloud auth login
+   gcloud auth application-default login
+   gcloud config set project <project-id>
+   gcloud auth application-default set-quota-project <project-id>
+   cd infra/bootstrap/gcp
    copy terraform.tfvars.example terraform.tfvars   # değerleri doldurun
    terraform init
-   terraform apply
+   terraform plan -out=tfplan
+   terraform apply tfplan
    ```
-6. **GitHub değişkenleri:** Çıktıları repo *variable* olarak kaydedin (sır değildir):
+7. **GitHub değişkenleri:** Çıktıları repo *variable* olarak kaydedin (sır değildir):
    ```powershell
-   pwsh infra/bootstrap/set-github-variables.ps1   # veya: powershell -File ...
+   powershell -File infra/bootstrap/set-github-variables.ps1
    ```
-7. **Google Analytics 4:** analytics.google.com → *Admin → Create property* → *Web data stream* (SWA adresi).
+8. **Google Analytics 4:** analytics.google.com → *Admin → Create property* → *Web data stream* (SWA adresi).
    Measurement ID'yi (`G-XXXXXXX`) kaydedin: `gh variable set GA_MEASUREMENT_ID --body G-XXXXXXX`.
-   *Admin → Custom definitions* altında `file_type` ve `file_size_kb` olay parametrelerini isterseniz özel boyut/metrik olarak tanımlayın.
-8. **Branch koruması:** `main` için PR zorunluluğu ve CI kontrollerinin geçmesi şartı (GitHub → Settings → Rules).
+   İsterseniz *Admin → Custom definitions* altında `file_type` ve `file_size_kb` parametrelerini tanımlayın.
+9. **Branch koruması:** `main` için PR zorunluluğu ve CI kontrollerinin geçmesi şartı (GitHub → Settings → Rules).
 
 ## CI kimliklerinin yetkileri (en az yetki notları)
 
 - **Azure:** `Contributor` + `Role Based Access Control Administrator` + `Key Vault Secrets Officer` yalnızca `rg-photo-gallery` üzerinde;
   state hesabında `Storage Blob Data Contributor`. Graph'ta yalnızca *kendi sahip olduğu* uygulamaları yönetebilir.
-- **AWS:** S3/DynamoDB/Lambda/Logs/IAM yetkileri yalnızca `photo-gallery-*` adlı kaynaklarla sınırlı; CI rolü
-  (`github-actions-photo-gallery`) bu kalıba uymadığı için kendi yetkisini değiştiremez.
-- Güven ilişkisi yalnızca bu repodaki `main` dalı ve pull request'ler için geçerlidir.
-  Bilinen ödünleşim: PR'lar da aynı kimliği kullanır (plan için okuma yeterli olsa da); tek geliştiricili bir repo için kabul edildi.
+- **GCP:** `github-actions` servis hesabı yalnızca GitHub WIF ile (anahtarsız) kullanılabilir; havuz koşulu bu repo
+  dışındaki ve `main`/PR dışındaki tüm token'ları reddeder. Rolleri: Cloud Functions/Run/Eventarc/Storage/Firestore
+  yönetimi, servis hesabı yönetimi, WIF havuz yönetimi ve proje IAM yönetimi.
+  Bilinen ödünleşim: `projectIamAdmin` geniş bir yetkidir (uygulama servis hesaplarına rol vermek için gerekli).
+- Bilinen ödünleşim: PR'lar da aynı kimlikleri kullanır (plan için okuma yeterli olsa da); tek geliştiricili bir repo için kabul edildi.

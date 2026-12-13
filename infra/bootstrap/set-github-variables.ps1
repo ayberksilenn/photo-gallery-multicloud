@@ -1,9 +1,9 @@
 # Reads the bootstrap outputs and stores them as GitHub Actions *variables*.
-# None of these values are secrets (IDs, names, a role ARN); authentication
-# itself happens through OIDC federation, so the repo holds no secrets at all.
+# None of these values are secrets (IDs, names, a provider resource name);
+# authentication itself happens through OIDC federation, so the repo holds no secrets.
 #
 # Usage (from the repo root, after `gh auth login`):
-#   pwsh infra/bootstrap/set-github-variables.ps1
+#   powershell -File infra/bootstrap/set-github-variables.ps1
 param(
   [string]$Repo = ""
 )
@@ -16,7 +16,7 @@ function Get-Outputs([string]$Dir) {
 }
 
 $azure = Get-Outputs (Join-Path $PSScriptRoot 'azure')
-$aws   = Get-Outputs (Join-Path $PSScriptRoot 'aws')
+$gcp   = Get-Outputs (Join-Path $PSScriptRoot 'gcp')
 
 $vars = [ordered]@{
   AZURE_CLIENT_ID          = $azure.azure_client_id.value
@@ -26,9 +26,11 @@ $vars = [ordered]@{
   TFSTATE_RESOURCE_GROUP   = $azure.tfstate_resource_group.value
   TFSTATE_STORAGE_ACCOUNT  = $azure.tfstate_storage_account.value
   TFSTATE_CONTAINER        = $azure.tfstate_container.value
-  AWS_ROLE_ARN             = $aws.aws_role_arn.value
-  AWS_REGION               = $aws.aws_region.value
-  AWS_TFSTATE_BUCKET       = $aws.aws_tfstate_bucket.value
+  GCP_PROJECT_ID           = $gcp.gcp_project_id.value
+  GCP_REGION               = $gcp.gcp_region.value
+  GCP_TFSTATE_BUCKET       = $gcp.gcp_tfstate_bucket.value
+  GCP_WIF_PROVIDER         = $gcp.gcp_wif_provider.value
+  GCP_SERVICE_ACCOUNT      = $gcp.gcp_service_account.value
 }
 
 $repoArgs = @()

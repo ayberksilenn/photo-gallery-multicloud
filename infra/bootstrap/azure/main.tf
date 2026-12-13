@@ -86,7 +86,8 @@ resource "azuread_application" "github" {
   owners       = [data.azuread_client_config.current.object_id]
 
   # Microsoft Graph: Application.ReadWrite.OwnedBy (granted below) lets CI
-  # create and manage only the app registrations it owns (the SPA/API app).
+  # create and manage only the app registrations it owns (the SPA/API app and
+  # the Azure -> GCP federation app).
   required_resource_access {
     resource_app_id = data.azuread_application_published_app_ids.well_known.result["MicrosoftGraph"]
 
@@ -147,7 +148,7 @@ locals {
       scope = azurerm_resource_group.app.id
       role  = "Role Based Access Control Administrator"
     }
-    # infra/aws writes the AWS settings into Key Vault as secrets.
+    # infra/gcp writes the GCP settings into Key Vault as secrets.
     app_kv_secrets = {
       scope = azurerm_resource_group.app.id
       role  = "Key Vault Secrets Officer"
