@@ -1,0 +1,18 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "ENTRA_TENANT_ID": "<tenant-id>",
+    "ENTRA_API_CLIENT_ID": "<entra_client_id output of infra/azure>",
+    "ENTRA_REQUIRED_SCOPE": "Photos.ReadWrite",
+    "AZURE_FEDERATION_RESOURCE": "<gcp_federation_audience output of infra/azure>",
+    "GCP_PROJECT_ID": "<project-id>",
+    "GCP_BUCKET": "<photos_bucket output of infra/gcp>",
+    "GCP_SERVICE_ACCOUNT": "<api_service_account output of infra/gcp>",
+    "GCP_WIF_AUDIENCE": "<api_wif_audience output of infra/gcp>"
+  },
+  "Host": {
+    "CORS": "http://localhost:5173"
+  }
+}
