@@ -13,13 +13,13 @@ variable "app_resource_group" {
 variable "location" {
   description = "Region for the Static Web App (Free tier regions: westeurope, westus2, centralus, eastus2, eastasia)."
   type        = string
-  default     = "westeurope"
+  default     = "eastus2"
 }
 
 variable "function_location" {
-  description = "Region for the Function App, Key Vault and monitoring. Change it if the subscription has no Consumption (Dynamic) quota in the default region."
+  description = "Region for the Function App, Key Vault and monitoring. westeurope rejects new subscriptions for these resource types (probed with ARM validation)."
   type        = string
-  default     = "westeurope"
+  default     = "swedencentral"
 }
 
 variable "node_version" {
