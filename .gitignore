@@ -1,0 +1,59 @@
+# ---------- Node ----------
+node_modules/
+dist/
+coverage/
+*.log
+npm-debug.log*
+.npm/
+
+# ---------- Local env & secrets (never commit) ----------
+.env
+.env.*
+!.env.example
+local.settings.json
+*.pem
+*.key
+*.pfx
+credentials
+credentials.json
+
+# ---------- Terraform ----------
+# Provider cache and state stay local; .terraform.lock.hcl IS committed.
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+plan.out
+plan.txt
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# archive_file outputs
+infra/**/.build/
+
+# ---------- Build artifacts ----------
+*.zip
+build/
+.azure/
+
+# ---------- Azure Functions ----------
+api/bin/
+api/obj/
+.python_packages/
+
+# ---------- Editors / OS ----------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
