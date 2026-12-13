@@ -22,10 +22,15 @@ Bootstrap state'i **yereldir** (tavuk-yumurta problemi: remote backend'i bu stac
    az account show --query id -o tsv          # subscription_id
    cd infra/bootstrap/azure
    copy terraform.tfvars.example terraform.tfvars   # değerleri doldurun
+   gh api users/<kullanıcı> --jq .id                          # github_owner_id
+   gh api repos/<kullanıcı>/photo-gallery-multicloud --jq .id # github_repo_id
    terraform init
    terraform plan -out=tfplan
    terraform apply tfplan
    ```
+   > **OIDC `sub` notu:** GitHub bu repo için token'daki `sub` değerini sayısal ID'lerle gönderiyor:
+   > `repo:<owner>@<owner_id>/<repo>@<repo_id>:pull_request`. Bu yüzden federated credential'lar bu biçimde
+   > tanımlanır. ID'ler yanlış ya da eksikse CI'da `AADSTS700213: No matching federated identity record` hatası alınır.
 5. **GCP projesi (elle):** Terraform'un proje oluşturması kuruluş (organization) ya da faturalandırma hesabı
    üzerinde ek yetki gerektirdiği için proje **konsoldan** açılır:
    - console.cloud.google.com → *New project* (ör. `photo-gallery-<rastgele>`), proje ID'sini not edin.
