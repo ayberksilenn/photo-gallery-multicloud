@@ -42,6 +42,12 @@ variable "github_repo_id" {
   type        = number
 }
 
+variable "grant_me_key_vault_reader" {
+  description = "Give the person running bootstrap 'Key Vault Reader' (secret names only, no values) on the app Key Vault. Enable after the first deploy has created the vault."
+  type        = bool
+  default     = false
+}
+
 variable "budget_alert_email" {
   description = "Optional: e-mail for the monthly subscription budget alert. Leave empty to skip the budget."
   type        = string

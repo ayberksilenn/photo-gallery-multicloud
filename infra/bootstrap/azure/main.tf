@@ -81,6 +81,24 @@ resource "azurerm_role_assignment" "me_tfstate_blob" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
+# The person running bootstrap can list secret NAMES (metadata) in the app Key Vault
+# from the portal, but cannot read secret values. Kept here rather than in infra/azure
+# so the personal object ID never appears in the public CI logs.
+# The vault is created by infra/azure: set grant_me_key_vault_reader = true and
+# re-apply bootstrap after the first deploy.
+data "azurerm_resources" "app_key_vaults" {
+  count               = var.grant_me_key_vault_reader ? 1 : 0
+  resource_group_name = azurerm_resource_group.app.name
+  type                = "Microsoft.KeyVault/vaults"
+}
+
+resource "azurerm_role_assignment" "me_kv_reader" {
+  for_each             = var.grant_me_key_vault_reader ? toset(data.azurerm_resources.app_key_vaults[0].resources[*].id) : toset([])
+  scope                = each.value
+  role_definition_name = "Key Vault Reader"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
 # ---------------------------------------------------------------------------
 # GitHub Actions identity (OIDC / workload identity federation, no secrets)
 # ---------------------------------------------------------------------------
