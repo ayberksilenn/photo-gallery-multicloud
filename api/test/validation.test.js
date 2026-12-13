@@ -64,7 +64,7 @@ test('user ids must be GUIDs', () => {
   assert.equal(isValidUserId('not-a-guid'), false);
 });
 
-test('S3 keys follow the originals/ and thumbnails/ layout', () => {
+test('Object names follow the originals/ and thumbnails/ layout', () => {
   const id = newPhotoId(1_700_000_000_000, '11111111-2222-3333-4444-555555555555');
   assert.equal(originalKey(USER, id, 'png'), `originals/${USER}/${id}.png`);
   assert.equal(thumbnailKey(USER, id), `thumbnails/${USER}/${id}.webp`);

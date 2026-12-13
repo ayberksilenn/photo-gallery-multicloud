@@ -19,12 +19,12 @@ output "static_web_app_name" {
 }
 
 output "spa_origin" {
-  description = "Public origin of the front end (S3 CORS, Function CORS, redirect URI)."
+  description = "Public origin of the front end (GCS bucket CORS, Function CORS, redirect URI)."
   value       = local.spa_origin
 }
 
 output "allowed_origins" {
-  description = "All origins that may call the API and upload to S3."
+  description = "All origins that may call the API and upload to Cloud Storage."
   value       = concat([local.spa_origin], var.dev_origins)
 }
 
