@@ -1,0 +1,24 @@
+{
+  "name": "photo-gallery-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Azure Functions API: Entra-protected presigned S3 uploads and photo records in DynamoDB",
+  "type": "module",
+  "main": "src/functions/*.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "func start",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
+    "@aws-sdk/s3-presigned-post": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "@azure/functions": "^4.17.1",
+    "jose": "^6.3.1"
+  }
+}

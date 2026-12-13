@@ -1,0 +1,18 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "ENTRA_TENANT_ID": "<tenant-id>",
+    "ENTRA_API_CLIENT_ID": "<entra_client_id output of infra/azure>",
+    "ENTRA_REQUIRED_SCOPE": "Photos.ReadWrite",
+    "AWS_REGION": "eu-central-1",
+    "PHOTOS_BUCKET": "<photos_bucket output of infra/aws>",
+    "PHOTOS_TABLE": "photo-gallery-photos",
+    "AWS_ACCESS_KEY_ID": "<from Key Vault, never commit>",
+    "AWS_SECRET_ACCESS_KEY": "<from Key Vault, never commit>"
+  },
+  "Host": {
+    "CORS": "http://localhost:5173"
+  }
+}
