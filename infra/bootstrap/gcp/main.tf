@@ -1,4 +1,6 @@
-data "google_project" "current" {}
+# Note: no data sources here. On a brand-new project most APIs (including
+# Cloud Resource Manager) are disabled; everything below waits for
+# google_project_service.apis instead of reading the project first.
 
 locals {
   github_repo_full = "${var.github_owner}/${var.github_repo}"
@@ -100,6 +102,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 resource "google_service_account" "github" {
   account_id   = "github-actions"
   display_name = "GitHub Actions (Terraform + deploy)"
+  depends_on   = [google_project_service.apis]
 }
 
 resource "google_service_account_iam_member" "github_wif" {
@@ -114,4 +117,7 @@ resource "google_project_iam_member" "github" {
   project = var.project_id
   role    = each.key
   member  = "serviceAccount:${google_service_account.github.email}"
+
+  # Project IAM goes through the Cloud Resource Manager API.
+  depends_on = [google_project_service.apis]
 }
