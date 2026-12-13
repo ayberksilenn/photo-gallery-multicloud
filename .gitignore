@@ -13,15 +13,29 @@ npm-debug.log*
 local.settings.json
 *.pem
 *.key
+*.p12
 *.pfx
+*.csv
 credentials
 credentials.json
+*credentials*.json
+# GCP service account keys and gcloud ADC files (keys are never committed;
+# the API uses keyless workload identity federation)
+*-key.json
+*_key.json
+*sa-key*.json
+service-account*.json
+*serviceaccount*.json
+application_default_credentials.json
+gha-creds-*.json
 
 # ---------- Terraform ----------
 # Provider cache and state stay local; .terraform.lock.hcl IS committed.
+.terraform/
 **/.terraform/*
 *.tfstate
 *.tfstate.*
+*.tfstate*
 *.tfplan
 tfplan
 plan.out
