@@ -4,7 +4,7 @@ Bu klasör, CI'ın çalışabilmesi için gereken **ön koşulları** oluşturur
 
 | Stack | Oluşturulanlar |
 | --- | --- |
-| `azure/` | `rg-photo-gallery-tfstate` + state storage account (yalnızca Entra ID erişimi, anahtar kapalı, versioning açık), `rg-photo-gallery` (uygulama RG'si), GitHub Actions için Entra uygulaması + federated credential'lar (`main` ve `pull_request`), RG'ye kapsamlı RBAC rolleri, Microsoft Graph `Application.ReadWrite.OwnedBy` izni (admin consent), isteğe bağlı bütçe alarmı |
+| `azure/` | `rg-photo-gallery-tfstate` + state storage account (`swedencentral`) (yalnızca Entra ID erişimi, anahtar kapalı, versioning açık), `rg-photo-gallery` (uygulama RG'si), GitHub Actions için Entra uygulaması + federated credential'lar (`main` ve `pull_request`), RG'ye kapsamlı RBAC rolleri, Microsoft Graph `Application.ReadWrite.OwnedBy` izni (admin consent), isteğe bağlı bütçe alarmı |
 | `gcp/` | Gerekli API'lerin açılması, state bucket'ı (`<proje>-tfstate`, versioning, public erişim engelli; GCS backend kilitlemeyi kendisi yapar), GitHub için Workload Identity Federation havuzu + sağlayıcısı (yalnızca bu repo, `main` ve PR'lar), `github-actions` servis hesabı ve rolleri |
 
 Bootstrap state'i **yereldir** (tavuk-yumurta problemi: remote backend'i bu stack oluşturuyor).
@@ -65,3 +65,12 @@ Bootstrap state'i **yereldir** (tavuk-yumurta problemi: remote backend'i bu stac
   yönetimi, servis hesabı yönetimi, WIF havuz yönetimi ve proje IAM yönetimi.
   Bilinen ödünleşim: `projectIamAdmin` geniş bir yetkidir (uygulama servis hesaplarına rol vermek için gerekli).
 - Bilinen ödünleşim: PR'lar da aynı kimlikleri kullanır (plan için okuma yeterli olsa da); tek geliştiricili bir repo için kabul edildi.
+
+## Bölge notu (Azure)
+
+Yeni abonelikte **westeurope bazı kaynak türleri için yeni müşteri kabul etmiyor**
+(`RequestDisallowedByAzure: The selected region is currently not accepting new customers`). Bölgeler, kaynak
+oluşturmadan `az deployment group validate` ile denendi: storage, Functions Consumption (`Y1`), Key Vault ve
+Log Analytics için **swedencentral**, Static Web Apps (Free) için **eastus2** kabul ediyor. Resource group'lar
+westeurope'ta kaldı (RG bölgesi yalnızca meta veridir); kaynaklar `resource_location` / `function_location`
+değişkenleriyle seçilen bölgelerde oluşur.

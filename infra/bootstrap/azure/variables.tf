@@ -9,6 +9,12 @@ variable "location" {
   default     = "westeurope"
 }
 
+variable "resource_location" {
+  description = "Region for the state storage account. Some regions (e.g. westeurope) do not accept new subscriptions for every resource type; probe with `az deployment group validate`."
+  type        = string
+  default     = "swedencentral"
+}
+
 variable "project" {
   description = "Name prefix for all resources."
   type        = string

@@ -1,0 +1,103 @@
+﻿google_project_service.apis["storage.googleapis.com"]: Creating...
+google_project_service.apis["iam.googleapis.com"]: Creating...
+google_project_service.apis["serviceusage.googleapis.com"]: Creating...
+google_project_service.apis["sts.googleapis.com"]: Creating...
+google_project_service.apis["artifactregistry.googleapis.com"]: Creating...
+google_project_service.apis["pubsub.googleapis.com"]: Creating...
+google_project_service.apis["cloudresourcemanager.googleapis.com"]: Creating...
+google_project_service.apis["cloudbuild.googleapis.com"]: Creating...
+google_project_service.apis["logging.googleapis.com"]: Creating...
+google_project_service.apis["iamcredentials.googleapis.com"]: Creating...
+google_project_service.apis["serviceusage.googleapis.com"]: Creation complete after 4s [id=ayberk-photo-gallery-1213/serviceusage.googleapis.com]
+google_project_service.apis["storage.googleapis.com"]: Creation complete after 4s [id=ayberk-photo-gallery-1213/storage.googleapis.com]
+google_project_service.apis["logging.googleapis.com"]: Creation complete after 4s [id=ayberk-photo-gallery-1213/logging.googleapis.com]
+google_project_service.apis["eventarc.googleapis.com"]: Creating...
+google_project_service.apis["cloudfunctions.googleapis.com"]: Creating...
+google_project_service.apis["firestore.googleapis.com"]: Creating...
+google_project_service.apis["pubsub.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["artifactregistry.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["iam.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["cloudbuild.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["sts.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["cloudresourcemanager.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["iamcredentials.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["eventarc.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["cloudfunctions.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["firestore.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["pubsub.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["cloudbuild.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["iamcredentials.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["sts.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["cloudresourcemanager.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["iam.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["artifactregistry.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["eventarc.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["firestore.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["cloudfunctions.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["iamcredentials.googleapis.com"]: Creation complete after 24s [id=ayberk-photo-gallery-1213/iamcredentials.googleapis.com]
+google_project_service.apis["pubsub.googleapis.com"]: Creation complete after 24s [id=ayberk-photo-gallery-1213/pubsub.googleapis.com]
+google_project_service.apis["eventarc.googleapis.com"]: Creation complete after 20s [id=ayberk-photo-gallery-1213/eventarc.googleapis.com]
+google_project_service.apis["sts.googleapis.com"]: Creation complete after 24s [id=ayberk-photo-gallery-1213/sts.googleapis.com]
+google_project_service.apis["cloudfunctions.googleapis.com"]: Creation complete after 20s [id=ayberk-photo-gallery-1213/cloudfunctions.googleapis.com]
+google_project_service.apis["cloudresourcemanager.googleapis.com"]: Creation complete after 24s [id=ayberk-photo-gallery-1213/cloudresourcemanager.googleapis.com]
+google_project_service.apis["firestore.googleapis.com"]: Creation complete after 20s [id=ayberk-photo-gallery-1213/firestore.googleapis.com]
+google_project_service.apis["artifactregistry.googleapis.com"]: Creation complete after 24s [id=ayberk-photo-gallery-1213/artifactregistry.googleapis.com]
+google_project_service.apis["iam.googleapis.com"]: Creation complete after 24s [id=ayberk-photo-gallery-1213/iam.googleapis.com]
+google_project_service.apis["cloudbuild.googleapis.com"]: Creation complete after 24s [id=ayberk-photo-gallery-1213/cloudbuild.googleapis.com]
+google_project_service.apis["run.googleapis.com"]: Creating...
+google_project_service.apis["run.googleapis.com"]: Still creating... [00m10s elapsed]
+google_project_service.apis["run.googleapis.com"]: Still creating... [00m20s elapsed]
+google_project_service.apis["run.googleapis.com"]: Creation complete after 22s [id=ayberk-photo-gallery-1213/run.googleapis.com]
+google_service_account.github: Creating...
+google_iam_workload_identity_pool.github: Creating...
+google_storage_bucket.tfstate: Creating...
+google_storage_bucket.tfstate: Creation complete after 3s [id=ayberk-photo-gallery-1213-tfstate]
+google_service_account.github: Still creating... [00m10s elapsed]
+google_iam_workload_identity_pool.github: Still creating... [00m10s elapsed]
+google_iam_workload_identity_pool.github: Creation complete after 13s [id=projects/ayberk-photo-gallery-1213/locations/global/workloadIdentityPools/github]
+google_iam_workload_identity_pool_provider.github: Creating...
+google_service_account.github: Creation complete after 14s [id=projects/ayberk-photo-gallery-1213/serviceAccounts/github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/iam.workloadIdentityPoolAdmin"]: Creating...
+google_project_iam_member.github["roles/iam.serviceAccountUser"]: Creating...
+google_project_iam_member.github["roles/run.admin"]: Creating...
+google_project_iam_member.github["roles/cloudfunctions.admin"]: Creating...
+google_project_iam_member.github["roles/iam.serviceAccountAdmin"]: Creating...
+google_service_account_iam_member.github_wif: Creating...
+google_project_iam_member.github["roles/storage.admin"]: Creating...
+google_project_iam_member.github["roles/eventarc.admin"]: Creating...
+google_project_iam_member.github["roles/serviceusage.serviceUsageConsumer"]: Creating...
+google_service_account_iam_member.github_wif: Creation complete after 6s [id=projects/ayberk-photo-gallery-1213/serviceAccounts/github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com/roles/iam.workloadIdentityUser/principalSet://iam.googleapis.com/projects/401991193669/locations/global/workloadIdentityPools/github/attribute.repository/ayberksilenn/photo-gallery-multicloud]
+google_project_iam_member.github["roles/datastore.owner"]: Creating...
+google_iam_workload_identity_pool_provider.github: Still creating... [00m10s elapsed]
+google_iam_workload_identity_pool_provider.github: Creation complete after 11s [id=projects/ayberk-photo-gallery-1213/locations/global/workloadIdentityPools/github/providers/github-oidc]
+google_project_iam_member.github["roles/resourcemanager.projectIamAdmin"]: Creating...
+google_project_iam_member.github["roles/iam.serviceAccountAdmin"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/run.admin"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/storage.admin"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/eventarc.admin"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/iam.workloadIdentityPoolAdmin"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/iam.serviceAccountUser"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/cloudfunctions.admin"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/serviceusage.serviceUsageConsumer"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/iam.serviceAccountUser"]: Creation complete after 15s [id=ayberk-photo-gallery-1213/roles/iam.serviceAccountUser/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/storage.admin"]: Creation complete after 15s [id=ayberk-photo-gallery-1213/roles/storage.admin/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/datastore.owner"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/run.admin"]: Creation complete after 16s [id=ayberk-photo-gallery-1213/roles/run.admin/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/eventarc.admin"]: Creation complete after 16s [id=ayberk-photo-gallery-1213/roles/eventarc.admin/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/cloudfunctions.admin"]: Creation complete after 17s [id=ayberk-photo-gallery-1213/roles/cloudfunctions.admin/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/iam.serviceAccountAdmin"]: Creation complete after 17s [id=ayberk-photo-gallery-1213/roles/iam.serviceAccountAdmin/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/serviceusage.serviceUsageConsumer"]: Creation complete after 18s [id=ayberk-photo-gallery-1213/roles/serviceusage.serviceUsageConsumer/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/iam.workloadIdentityPoolAdmin"]: Creation complete after 18s [id=ayberk-photo-gallery-1213/roles/iam.workloadIdentityPoolAdmin/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/resourcemanager.projectIamAdmin"]: Still creating... [00m10s elapsed]
+google_project_iam_member.github["roles/datastore.owner"]: Creation complete after 18s [id=ayberk-photo-gallery-1213/roles/datastore.owner/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+google_project_iam_member.github["roles/resourcemanager.projectIamAdmin"]: Creation complete after 14s [id=ayberk-photo-gallery-1213/roles/resourcemanager.projectIamAdmin/serviceAccount:github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com]
+
+Apply complete! Resources: 29 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+gcp_project_id = "ayberk-photo-gallery-1213"
+gcp_region = "us-central1"
+gcp_service_account = "github-actions@ayberk-photo-gallery-1213.iam.gserviceaccount.com"
+gcp_tfstate_bucket = "ayberk-photo-gallery-1213-tfstate"
+gcp_wif_provider = "projects/401991193669/locations/global/workloadIdentityPools/github/providers/github-oidc"
