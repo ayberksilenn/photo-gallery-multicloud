@@ -1,7 +1,7 @@
 import { app } from '@azure/functions';
 import { authenticate } from '../lib/auth.js';
 import { HttpError, json, readJson, withErrorHandling } from '../lib/http.js';
-import { createUpload, deletePhoto, listPhotos } from '../lib/photos.js';
+import { createUpload, deletePhoto, getPhoto, listPhotos } from '../lib/photos.js';
 import { isValidPhotoId } from '../lib/validation.js';
 
 // All endpoints are "anonymous" at the Functions level: authorization is done
@@ -26,6 +26,20 @@ app.http('createUpload', {
     const result = await createUpload(user, await readJson(request));
     context.log(`upload url issued photoId=${result.photoId}`);
     return json(201, result);
+  }),
+});
+
+app.http('getPhoto', {
+  methods: ['GET'],
+  authLevel: 'anonymous',
+  route: 'photos/{photoId}',
+  handler: withErrorHandling(async (request) => {
+    const user = await authenticate(request);
+    const { photoId } = request.params;
+    if (!isValidPhotoId(photoId)) {
+      throw new HttpError(400, 'Invalid photo id');
+    }
+    return json(200, await getPhoto(user, photoId));
   }),
 });
 

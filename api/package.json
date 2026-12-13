@@ -13,12 +13,11 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1189.0",
-    "@aws-sdk/client-s3": "^3.1189.0",
-    "@aws-sdk/lib-dynamodb": "^3.1189.0",
-    "@aws-sdk/s3-presigned-post": "^3.1189.0",
-    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@azure/functions": "^4.17.1",
+    "@azure/identity": "^4.14.1",
+    "@google-cloud/firestore": "^9.4.1",
+    "@google-cloud/storage": "^9.0.0",
+    "google-auth-library": "^11.4.0",
     "jose": "^6.3.1"
   }
 }

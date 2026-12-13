@@ -1,122 +1,115 @@
-import { DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
-import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { awsSettings, dynamo, s3Client } from './aws.js';
+import { Timestamp } from '@google-cloud/firestore';
+import { gcp } from './gcp.js';
 import { HttpError } from './http.js';
+import { createUploadPolicy, createViewUrl } from './signing.js';
 import { newPhotoId, originalKey, thumbnailKey, validateUploadRequest } from './validation.js';
 
-const UPLOAD_URL_TTL_SECONDS = 300;
-const VIEW_URL_TTL_SECONDS = 900;
-const PENDING_RECORD_TTL_SECONDS = 24 * 60 * 60;
+const PENDING_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
 const HIDE_PENDING_AFTER_MS = 15 * 60 * 1000;
 
+// Firestore layout: users/{userId}/photos/{photoId}
+function photos(db, userId) {
+  return db.collection('users').doc(userId).collection('photos');
+}
+
 /**
- * Creates a PENDING record and a presigned POST that lets the browser upload
- * exactly one object, of the declared type, up to the size limit, straight to S3.
+ * Creates a PENDING record and a signed POST policy that lets the browser
+ * upload exactly one object, of the declared type, up to the size limit,
+ * straight to Cloud Storage.
  */
 export async function createUpload(user, body) {
-  const { bucket, table, maxUploadBytes } = awsSettings();
-  const input = validateUploadRequest(body, maxUploadBytes);
+  const { db, bucket, settings } = gcp();
+  const input = validateUploadRequest(body, settings.maxUploadBytes);
 
   const photoId = newPhotoId();
   const key = originalKey(user.userId, photoId, input.extension);
-  const now = new Date();
+  const now = Date.now();
 
-  await dynamo().send(
-    new PutCommand({
-      TableName: table,
-      Item: {
-        userId: user.userId,
-        photoId,
-        fileName: input.fileName,
-        contentType: input.contentType,
-        size: input.size,
-        status: 'PENDING',
-        originalKey: key,
-        thumbnailKey: thumbnailKey(user.userId, photoId),
-        createdAt: now.toISOString(),
-        // DynamoDB TTL deletes the record if the upload never completes;
-        // the thumbnail Lambda removes this attribute once processing succeeds.
-        expiresAt: Math.floor(now.getTime() / 1000) + PENDING_RECORD_TTL_SECONDS,
-      },
-      ConditionExpression: 'attribute_not_exists(photoId)',
-    }),
-  );
+  await photos(db, user.userId)
+    .doc(photoId)
+    .create({
+      fileName: input.fileName,
+      contentType: input.contentType,
+      size: input.size,
+      status: 'PENDING',
+      originalKey: key,
+      thumbnailKey: thumbnailKey(user.userId, photoId),
+      createdAt: Timestamp.fromMillis(now),
+      // Firestore TTL deletes the record if the upload never completes;
+      // the thumbnail function removes this field once processing succeeds.
+      expiresAt: Timestamp.fromMillis(now + PENDING_RECORD_TTL_MS),
+    });
 
-  const { url, fields } = await createPresignedPost(s3Client(), {
-    Bucket: bucket,
-    Key: key,
-    Conditions: [
-      ['content-length-range', 1, maxUploadBytes],
-      ['eq', '$Content-Type', input.contentType],
-    ],
-    Fields: { 'Content-Type': input.contentType },
-    Expires: UPLOAD_URL_TTL_SECONDS,
-  });
-
-  return { photoId, upload: { url, fields }, maxBytes: maxUploadBytes };
+  const upload = await createUploadPolicy(bucket.file(key), input.contentType, settings.maxUploadBytes, now);
+  return { photoId, upload, maxBytes: settings.maxUploadBytes };
 }
 
-function signedGet(bucket, key) {
-  return getSignedUrl(s3Client(), new GetObjectCommand({ Bucket: bucket, Key: key }), {
-    expiresIn: VIEW_URL_TTL_SECONDS,
-  });
+function toDto(id, data) {
+  return {
+    id,
+    fileName: data.fileName,
+    contentType: data.contentType,
+    size: data.size,
+    width: data.width ?? null,
+    height: data.height ?? null,
+    status: data.status,
+    error: data.error ?? null,
+    createdAt: data.createdAt?.toDate().toISOString() ?? null,
+  };
 }
 
-/** Lists the user's photos, newest first, with short-lived view URLs. */
+/** Lists the user's photos, newest first, with short-lived thumbnail URLs. */
 export async function listPhotos(user) {
-  const { bucket, table } = awsSettings();
-
-  const result = await dynamo().send(
-    new QueryCommand({
-      TableName: table,
-      KeyConditionExpression: 'userId = :u',
-      ExpressionAttributeValues: { ':u': user.userId },
-      ScanIndexForward: false,
-      Limit: 200,
-    }),
-  );
+  const { db, bucket } = gcp();
+  const snapshot = await photos(db, user.userId).orderBy('createdAt', 'desc').limit(200).get();
 
   const cutoff = Date.now() - HIDE_PENDING_AFTER_MS;
-  const items = (result.Items ?? []).filter(
-    (item) => item.status !== 'PENDING' || Date.parse(item.createdAt) > cutoff,
-  );
+  const docs = snapshot.docs.filter((doc) => {
+    const data = doc.data();
+    return data.status !== 'PENDING' || data.createdAt.toMillis() > cutoff;
+  });
 
   return Promise.all(
-    items.map(async (item) => {
-      const ready = item.status === 'READY';
+    docs.map(async (doc) => {
+      const data = doc.data();
+      const ready = data.status === 'READY';
       return {
-        id: item.photoId,
-        fileName: item.fileName,
-        contentType: item.contentType,
-        size: item.size,
-        width: item.width ?? null,
-        height: item.height ?? null,
-        status: item.status,
-        error: item.error ?? null,
-        createdAt: item.createdAt,
-        thumbnailUrl: ready ? await signedGet(bucket, item.thumbnailKey) : null,
-        originalUrl: ready ? await signedGet(bucket, item.originalKey) : null,
+        ...toDto(doc.id, data),
+        thumbnailUrl: ready ? await createViewUrl(bucket.file(data.thumbnailKey)) : null,
       };
     }),
   );
 }
 
-/** Deletes the record and both objects. Keys contain the user id, so only own photos match. */
-export async function deletePhoto(user, photoId) {
-  const { bucket, table } = awsSettings();
-  const key = { userId: user.userId, photoId };
-
-  const { Item: item } = await dynamo().send(new GetCommand({ TableName: table, Key: key }));
-  if (!item) {
+/** One photo with a signed URL for the original (used by the preview). */
+export async function getPhoto(user, photoId) {
+  const { db, bucket } = gcp();
+  const doc = await photos(db, user.userId).doc(photoId).get();
+  if (!doc.exists) {
     throw new HttpError(404, 'Photo not found');
   }
+  const data = doc.data();
+  const ready = data.status === 'READY';
+  return {
+    ...toDto(doc.id, data),
+    originalUrl: ready ? await createViewUrl(bucket.file(data.originalKey)) : null,
+  };
+}
+
+/** Deletes the record and both objects. Paths contain the user id, so only own photos match. */
+export async function deletePhoto(user, photoId) {
+  const { db, bucket } = gcp();
+  const ref = photos(db, user.userId).doc(photoId);
+  const doc = await ref.get();
+  if (!doc.exists) {
+    throw new HttpError(404, 'Photo not found');
+  }
+  const data = doc.data();
 
   await Promise.all(
-    [item.originalKey, item.thumbnailKey]
+    [data.originalKey, data.thumbnailKey]
       .filter(Boolean)
-      .map((objectKey) => s3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }))),
+      .map((key) => bucket.file(key).delete({ ignoreNotFound: true })),
   );
-  await dynamo().send(new DeleteCommand({ TableName: table, Key: key }));
+  await ref.delete();
 }
