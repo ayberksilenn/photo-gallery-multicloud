@@ -1,0 +1,156 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # bash -eo pipefail: a failing `terraform plan | tee` fails the step
+
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Scan the working tree for committed secrets
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest dir /repo --redact --verbose
+
+
+  app:
+    name: Lint, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            api/package-lock.json
+            lambda/thumbnail/package-lock.json
+            frontend/package-lock.json
+
+      - name: Lint (ESLint, whole repo)
+        run: |
+          npm ci
+          npm run lint
+
+      - name: API unit tests
+        working-directory: api
+        run: |
+          npm ci
+          npm test
+
+      - name: Lambda unit tests
+        working-directory: lambda/thumbnail
+        run: |
+          npm ci
+          npm test
+
+      - name: Front-end build
+        working-directory: frontend
+        env:
+          VITE_ENTRA_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+          VITE_ENTRA_TENANT_ID: 00000000-0000-0000-0000-000000000000
+          VITE_API_BASE_URL: https://example.invalid/api
+        run: |
+          npm ci
+          npm run build
+
+  terraform:
+    name: Terraform fmt, validate, plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC token for Azure and AWS, no stored credentials
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff infra
+
+      - name: Validate bootstrap stacks (no backend)
+        run: |
+          for dir in infra/bootstrap/azure infra/bootstrap/aws; do
+            terraform -chdir="$dir" init -backend=false
+            terraform -chdir="$dir" validate
+          done
+
+      - name: Configure AWS credentials (OIDC)
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Plan infra/azure
+        id: azure
+        if: vars.AZURE_CLIENT_ID != ''
+        working-directory: infra/azure
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
+          terraform validate
+          terraform plan -lock-timeout=5m -no-color -out=tfplan | tee plan.txt
+          {
+            echo "### infra/azure plan"
+            echo '```'
+            grep -E '^(Plan:|No changes|  # )' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # infra/aws reads this stack's outputs; they exist only after the first apply.
+          if terraform output -json | grep -q '"key_vault_id"'; then
+            echo "applied=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Plan infra/aws
+        if: vars.AWS_ROLE_ARN != '' && steps.azure.outputs.applied == 'true'
+        working-directory: infra/aws
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.AWS_TFSTATE_BUCKET }}" \
+            -backend-config="region=${{ vars.AWS_REGION }}"
+          terraform validate
+          terraform plan -lock-timeout=5m -no-color -out=tfplan \
+            -var="region=${{ vars.AWS_REGION }}" \
+            -var="tfstate_resource_group=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -var="tfstate_storage_account=${{ vars.TFSTATE_STORAGE_ACCOUNT }}" | tee plan.txt
+          {
+            echo "### infra/aws plan"
+            echo '```'
+            grep -E '^(Plan:|No changes|  # )' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Note skipped plans
+        if: vars.AZURE_CLIENT_ID == '' || vars.AWS_ROLE_ARN == '' || steps.azure.outputs.applied != 'true'
+        run: |
+          {
+            echo "### Skipped plans"
+            echo "- infra/azure: ${{ vars.AZURE_CLIENT_ID != '' && 'planned' || 'skipped (run bootstrap, set GitHub variables)' }}"
+            echo "- infra/aws: planned only when AWS variables exist and infra/azure has been applied once"
+          } >> "$GITHUB_STEP_SUMMARY"
