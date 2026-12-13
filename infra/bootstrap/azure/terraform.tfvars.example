@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+subscription_id = "00000000-0000-0000-0000-000000000000"
+github_owner    = "your-github-username"
+github_repo     = "photo-gallery-multicloud"
+location        = "westeurope"
+
+# Optional cost alert
+budget_alert_email = ""
+budget_amount      = 1
