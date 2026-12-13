@@ -7,7 +7,7 @@ on:
 
 permissions:
   contents: read
-  id-token: write # OIDC token for Azure and AWS, no stored credentials
+  id-token: write # OIDC token for Azure and GCP, no stored credentials
 
 concurrency:
   group: deploy-main
@@ -27,7 +27,8 @@ env:
 
 jobs:
   infra:
-    name: Terraform apply (Azure → AWS)
+    # infra/gcp also deploys the thumbnail Cloud Run function (source zip -> Cloud Build).
+    name: Terraform apply (Azure → GCP)
     runs-on: ubuntu-latest
     outputs:
       resource_group: ${{ steps.azure_out.outputs.resource_group }}
@@ -38,20 +39,19 @@ jobs:
       entra_client_id: ${{ steps.azure_out.outputs.entra_client_id }}
       entra_tenant_id: ${{ steps.azure_out.outputs.entra_tenant_id }}
       api_scope: ${{ steps.azure_out.outputs.api_scope }}
-      thumbnail_function: ${{ steps.aws_out.outputs.thumbnail_function }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.17"
           terraform_wrapper: false
 
-      - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v5
+      - name: Authenticate to Google Cloud (workload identity federation)
+        uses: google-github-actions/auth@v3
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Apply infra/azure
         working-directory: infra/azure
@@ -76,30 +76,24 @@ jobs:
             echo "api_scope=$(terraform output -raw api_scope)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Apply infra/aws
-        working-directory: infra/aws
+      - name: Apply infra/gcp
+        working-directory: infra/gcp
         run: |
-          terraform init \
-            -backend-config="bucket=${{ vars.AWS_TFSTATE_BUCKET }}" \
-            -backend-config="region=${{ vars.AWS_REGION }}"
+          terraform init -backend-config="bucket=${{ vars.GCP_TFSTATE_BUCKET }}"
           terraform apply -auto-approve -lock-timeout=5m \
-            -var="region=${{ vars.AWS_REGION }}" \
+            -var="project_id=${{ vars.GCP_PROJECT_ID }}" \
+            -var="region=${{ vars.GCP_REGION }}" \
             -var="tfstate_resource_group=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
             -var="tfstate_storage_account=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
-
-      - name: Read infra/aws outputs
-        id: aws_out
-        working-directory: infra/aws
-        run: echo "thumbnail_function=$(terraform output -raw thumbnail_function_name)" >> "$GITHUB_OUTPUT"
 
   api:
     name: Deploy API (Azure Functions)
     needs: infra
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -109,7 +103,7 @@ jobs:
         working-directory: api
         run: npm ci --omit=dev
 
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -123,7 +117,7 @@ jobs:
           respect-funcignore: true
 
       # Key Vault references are resolved at start-up: restart so newly written
-      # or rotated AWS secrets are picked up.
+      # GCP settings are picked up.
       - name: Restart Function App
         run: az functionapp restart --resource-group "${{ needs.infra.outputs.resource_group }}" --name "${{ needs.infra.outputs.function_app }}"
 
@@ -136,47 +130,14 @@ jobs:
           echo "API health check failed" >&2
           exit 1
 
-  thumbnail:
-    name: Deploy Lambda (thumbnail)
-    needs: infra
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: lambda/thumbnail/package-lock.json
-
-      - name: Build package (Linux x64 sharp binaries)
-        working-directory: lambda/thumbnail
-        run: |
-          npm ci --omit=dev
-          zip -qr ../../thumbnail.zip index.mjs lib package.json node_modules
-          ls -lh ../../thumbnail.zip
-
-      - uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Update function code
-        run: |
-          aws lambda update-function-code \
-            --function-name "${{ needs.infra.outputs.thumbnail_function }}" \
-            --zip-file fileb://thumbnail.zip \
-            --query '{name: FunctionName, size: CodeSize, sha: CodeSha256}'
-          aws lambda wait function-updated --function-name "${{ needs.infra.outputs.thumbnail_function }}"
-
   frontend:
     name: Deploy front end (Static Web Apps)
     needs: infra
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -194,7 +155,7 @@ jobs:
           npm ci
           npm run build
 
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
