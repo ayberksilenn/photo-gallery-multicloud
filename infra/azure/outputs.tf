@@ -1,4 +1,14 @@
-# Consumed by infra/aws (terraform_remote_state) and by the deploy workflow.
+# Consumed by infra/gcp (terraform_remote_state) and by the deploy workflow.
+
+output "function_principal_id" {
+  description = "Object ID of the Function App's managed identity (subject of its Entra tokens)."
+  value       = azurerm_windows_function_app.api.identity[0].principal_id
+}
+
+output "gcp_federation_audience" {
+  description = "Audience of the managed identity tokens that GCP workload identity federation accepts."
+  value       = local.gcp_federation_audience
+}
 
 output "resource_group_name" {
   value = data.azurerm_resource_group.app.name

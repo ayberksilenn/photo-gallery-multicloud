@@ -19,14 +19,15 @@ locals {
     stack      = "azure"
   }
 
-  # Everything AWS-related reaches the Function App only through Key Vault.
-  # infra/aws writes these secrets; the app reads them as Key Vault references.
-  aws_secret_settings = {
-    AWS_ACCESS_KEY_ID     = "aws-access-key-id"
-    AWS_SECRET_ACCESS_KEY = "aws-secret-access-key"
-    AWS_REGION            = "aws-region"
-    PHOTOS_BUCKET         = "aws-photos-bucket"
-    PHOTOS_TABLE          = "aws-photos-table"
+  # Everything GCP-related reaches the Function App only through Key Vault.
+  # infra/gcp writes these secrets; the app reads them as Key Vault references.
+  # No GCP key is involved: the app's managed identity is federated to a GCP
+  # service account (workload identity federation).
+  gcp_secret_settings = {
+    GCP_PROJECT_ID      = "gcp-project-id"
+    GCP_BUCKET          = "gcp-photos-bucket"
+    GCP_SERVICE_ACCOUNT = "gcp-api-service-account"
+    GCP_WIF_AUDIENCE    = "gcp-wif-audience"
   }
 }
 
@@ -127,10 +128,11 @@ resource "azurerm_windows_function_app" "api" {
       ENTRA_TENANT_ID          = data.azurerm_client_config.current.tenant_id
       ENTRA_API_CLIENT_ID      = azuread_application.web.client_id
       ENTRA_REQUIRED_SCOPE     = var.api_scope_name
-      ALLOWED_ORIGINS          = join(",", concat([local.spa_origin], var.dev_origins))
+      # Resource the managed identity requests a token for; GCP STS trusts it.
+      AZURE_FEDERATION_RESOURCE = local.gcp_federation_audience
     },
     {
-      for setting, secret in local.aws_secret_settings :
+      for setting, secret in local.gcp_secret_settings :
       setting => "@Microsoft.KeyVault(VaultName=${azurerm_key_vault.main.name};SecretName=${secret})"
     }
   )
@@ -139,7 +141,7 @@ resource "azurerm_windows_function_app" "api" {
 }
 
 # ---------------------------------------------------------------------------
-# Secrets: Key Vault (RBAC mode). The Function App reads, infra/aws writes.
+# Secrets: Key Vault (RBAC mode). The Function App reads, infra/gcp writes.
 # ---------------------------------------------------------------------------
 resource "azurerm_key_vault" "main" {
   name                          = "kv-pg-${local.suffix}"

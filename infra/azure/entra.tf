@@ -53,6 +53,36 @@ resource "azuread_application_pre_authorized" "web_self" {
   permission_ids       = [random_uuid.api_scope_id.result]
 }
 
+# ---------------------------------------------------------------------------
+# Azure -> GCP federation audience. The Function App's managed identity asks
+# Entra for a token for this app (api://<client-id>); GCP's workload identity
+# pool (infra/gcp) trusts tokens with that audience from this tenant whose
+# subject is the Function App's identity. No GCP service account key exists.
+# ---------------------------------------------------------------------------
+resource "azuread_application" "gcp_federation" {
+  display_name     = "${var.project}-gcp-federation"
+  sign_in_audience = "AzureADMyOrg"
+  owners           = [data.azuread_client_config.current.object_id]
+
+  lifecycle {
+    ignore_changes = [identifier_uris]
+  }
+}
+
+resource "azuread_application_identifier_uri" "gcp_federation" {
+  application_id = azuread_application.gcp_federation.id
+  identifier_uri = "api://${azuread_application.gcp_federation.client_id}"
+}
+
+resource "azuread_service_principal" "gcp_federation" {
+  client_id = azuread_application.gcp_federation.client_id
+  owners    = [data.azuread_client_config.current.object_id]
+}
+
+locals {
+  gcp_federation_audience = "api://${azuread_application.gcp_federation.client_id}"
+}
+
 resource "azuread_service_principal" "web" {
   client_id                    = azuread_application.web.client_id
   app_role_assignment_required = false
