@@ -79,3 +79,16 @@ oluşturmadan `az deployment group validate` ile denendi: storage, Functions Con
 Log Analytics için **swedencentral**, Static Web Apps (Free) için **eastus2** kabul ediyor. Resource group'lar
 westeurope'ta kaldı (RG bölgesi yalnızca meta veridir); kaynaklar `resource_location` / `function_location`
 değişkenleriyle seçilen bölgelerde oluşur.
+
+## İlk deploy notu (sıfırdan kurulum)
+
+Boş bir ortamda **ilk** `deploy.yml` çalışması iki geçici hatadan biriyle durabilir. İkisi de kod hatası değildir.
+Actions → ilgili çalışma → **Re-run failed jobs** ile yalnızca başarısız iş yeniden çalıştırılır; Terraform
+kaldığı yerden devam eder, hiçbir kaynak silinmez.
+
+| Adım | Hata | Neden | Çözüm |
+| --- | --- | --- | --- |
+| `Apply infra/azure` | `Provider produced inconsistent final plan … site_config[0].cors: block count changed from 0 to 1` | azurerm sağlayıcısındaki bilinen bir hata: Function App'in CORS listesi henüz oluşmamış Static Web App'in adresine bağlı | Yeniden çalıştırın. SWA artık state'te olduğu için adres bilinir ve apply geçer. |
+| `Apply infra/gcp` | `Permission denied while using the Eventarc Service Agent` | Eventarc ilk kez kullanıldığında servis ajanının izinlerinin yayılması birkaç dakika sürer | Birkaç dakika bekleyip yeniden çalıştırın. |
+
+Sonraki deploy'larda bu hatalar görülmez.
