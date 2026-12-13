@@ -32,6 +32,9 @@ Bootstrap state'i **yereldir** (tavuk-yumurta problemi: remote backend'i bu stac
    - *Billing* → projeye faturalandırma hesabını bağlayın (Cloud Run functions, Cloud Build ve Eventarc
      faturalandırma ister; kullanım ücretsiz kota / deneme kredisi içinde kalır). İsteğe bağlı: *Budgets & alerts*
      ile 1 USD bütçe alarmı.
+   - ✅ **Yapıldı (elle, konsoldan):** Ödev için ayrı bir proje oluşturuldu: `ayberk-photo-gallery-1213`,
+     Free Trial faturalandırma hesabına bağlandı. Ayrı proje seçildi; böylece CI servis hesabının proje
+     yetkileri yalnızca ödev kaynaklarını kapsar ve iş bitince proje tek adımda silinebilir.
 6. **GCP bootstrap:**
    ```powershell
    gcloud auth login
