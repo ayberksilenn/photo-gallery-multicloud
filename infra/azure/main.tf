@@ -40,7 +40,7 @@ resource "azurerm_static_web_app" "web" {
   location            = var.location
   sku_tier            = "Free"
   sku_size            = "Free"
-  tags                = local.tags
+  tags                = merge(local.tags, { demo = "pr-plan" })
 
   lifecycle {
     # The static-web-apps-deploy action records the source repo/branch on each upload;
