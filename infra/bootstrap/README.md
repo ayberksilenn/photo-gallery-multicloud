@@ -92,3 +92,11 @@ kaldığı yerden devam eder, hiçbir kaynak silinmez.
 | `Apply infra/gcp` | `Permission denied while using the Eventarc Service Agent` | Eventarc ilk kez kullanıldığında servis ajanının izinlerinin yayılması birkaç dakika sürer | Birkaç dakika bekleyip yeniden çalıştırın. |
 
 Sonraki deploy'larda bu hatalar görülmez.
+
+## İlk deploy'dan sonra: Key Vault'u portalda görmek
+
+Key Vault RBAC modunda çalışır. Abonelik **Owner**'ı bile portalda *Secrets* listesini göremez (`Forbidden`).
+Bootstrap'ı çalıştıran kişiye uygulama Key Vault'u üzerinde en dar rolü, **Key Vault Reader**'ı vermek için:
+`terraform.tfvars` dosyasına `grant_me_key_vault_reader = true` yazın ve `infra/bootstrap/azure` stack'ini yeniden uygulayın.
+Bu rol secret **adlarını** ve meta verilerini gösterir, **değerlerini göstermez**.
+Atama bootstrap'ta tutulur; böylece kişisel nesne ID'si public CI loglarına düşmez.
