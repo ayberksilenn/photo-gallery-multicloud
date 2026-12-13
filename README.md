@@ -9,7 +9,7 @@ clouds uses OIDC / workload identity federation: **there are no secrets and no c
 | | |
 | --- | --- |
 | **Live site** | https://victorious-grass-07041e50f.5.azurestaticapps.net |
-| **Demo video** | _[Demo video link to be added](#demo-video)_ |
+| **Demo video** | https://www.youtube.com/watch?v=EosqhggTYs8 |
 | **Contributor** | Ayberk Şilen (solo project) |
 
 ## Contents
@@ -319,7 +319,7 @@ Notes:
 
 ## Demo video
 
-_[Demo video link to be added](#demo-video)_
+**Watch on YouTube:** https://www.youtube.com/watch?v=EosqhggTYs8
 
 The video shows:
 - Sign-in, upload, thumbnail and preview.

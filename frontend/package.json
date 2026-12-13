@@ -2,7 +2,7 @@
   "name": "photo-gallery-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Photo gallery SPA: Entra ID sign-in (MSAL), direct-to-S3 uploads, GA4 upload_photo event",
+  "description": "Photo gallery SPA: Entra ID sign-in (MSAL), direct-to-Cloud Storage uploads, GA4 upload_photo event",
   "type": "module",
   "engines": {
     "node": ">=22"

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './http.js';
 
-/** Accepted upload types and the file extension used for the S3 key. */
+/** Accepted upload types and the file extension used for the object name in Cloud Storage. */
 export const ALLOWED_TYPES = Object.freeze({
   'image/jpeg': 'jpg',
   'image/png': 'png',

@@ -2,7 +2,7 @@
   "name": "photo-gallery-multicloud",
   "version": "1.0.0",
   "private": true,
-  "description": "Repo-level tooling (lint). Each app (api, lambda/thumbnail, frontend) has its own package.json.",
+  "description": "Repo-level tooling (lint). Each app (api, functions/thumbnail, frontend) has its own package.json.",
   "type": "module",
   "scripts": {
     "lint": "eslint ."
