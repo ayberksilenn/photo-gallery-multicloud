@@ -41,6 +41,12 @@ resource "azurerm_static_web_app" "web" {
   sku_tier            = "Free"
   sku_size            = "Free"
   tags                = local.tags
+
+  lifecycle {
+    # The static-web-apps-deploy action records the source repo/branch on each upload;
+    # without this every plan would show a spurious in-place update.
+    ignore_changes = [repository_url, repository_branch]
+  }
 }
 
 # ---------------------------------------------------------------------------
