@@ -1,0 +1,187 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for Azure and GCP, no stored credentials
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # bash -eo pipefail
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  infra:
+    # infra/gcp also deploys the thumbnail Cloud Run function (source zip -> Cloud Build).
+    name: Terraform apply (Azure → GCP)
+    runs-on: ubuntu-latest
+    outputs:
+      resource_group: ${{ steps.azure_out.outputs.resource_group }}
+      function_app: ${{ steps.azure_out.outputs.function_app }}
+      static_web_app: ${{ steps.azure_out.outputs.static_web_app }}
+      spa_origin: ${{ steps.azure_out.outputs.spa_origin }}
+      api_base_url: ${{ steps.azure_out.outputs.api_base_url }}
+      entra_client_id: ${{ steps.azure_out.outputs.entra_client_id }}
+      entra_tenant_id: ${{ steps.azure_out.outputs.entra_tenant_id }}
+      api_scope: ${{ steps.azure_out.outputs.api_scope }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+
+      - name: Authenticate to Google Cloud (workload identity federation)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Apply infra/azure
+        working-directory: infra/azure
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
+          terraform apply -auto-approve -lock-timeout=5m
+
+      - name: Read infra/azure outputs
+        id: azure_out
+        working-directory: infra/azure
+        run: |
+          {
+            echo "resource_group=$(terraform output -raw resource_group_name)"
+            echo "function_app=$(terraform output -raw function_app_name)"
+            echo "static_web_app=$(terraform output -raw static_web_app_name)"
+            echo "spa_origin=$(terraform output -raw spa_origin)"
+            echo "api_base_url=$(terraform output -raw api_base_url)"
+            echo "entra_client_id=$(terraform output -raw entra_client_id)"
+            echo "entra_tenant_id=$(terraform output -raw entra_tenant_id)"
+            echo "api_scope=$(terraform output -raw api_scope)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Apply infra/gcp
+        working-directory: infra/gcp
+        run: |
+          terraform init -backend-config="bucket=${{ vars.GCP_TFSTATE_BUCKET }}"
+          terraform apply -auto-approve -lock-timeout=5m \
+            -var="project_id=${{ vars.GCP_PROJECT_ID }}" \
+            -var="region=${{ vars.GCP_REGION }}" \
+            -var="tfstate_resource_group=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -var="tfstate_storage_account=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
+
+  api:
+    name: Deploy API (Azure Functions)
+    needs: infra
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install production dependencies
+        working-directory: api
+        run: npm ci --omit=dev
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy function package
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ needs.infra.outputs.function_app }}
+          package: api
+          respect-funcignore: true
+
+      # Key Vault references are resolved at start-up: restart so newly written
+      # GCP settings are picked up.
+      - name: Restart Function App
+        run: az functionapp restart --resource-group "${{ needs.infra.outputs.resource_group }}" --name "${{ needs.infra.outputs.function_app }}"
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "${{ needs.infra.outputs.api_base_url }}/health"; then echo; exit 0; fi
+            sleep 10
+          done
+          echo "API health check failed" >&2
+          exit 1
+
+  frontend:
+    name: Deploy front end (Static Web Apps)
+    needs: infra
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build
+        working-directory: frontend
+        env:
+          VITE_ENTRA_CLIENT_ID: ${{ needs.infra.outputs.entra_client_id }}
+          VITE_ENTRA_TENANT_ID: ${{ needs.infra.outputs.entra_tenant_id }}
+          VITE_API_BASE_URL: ${{ needs.infra.outputs.api_base_url }}
+          VITE_API_SCOPE: ${{ needs.infra.outputs.api_scope }}
+          VITE_GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
+        run: |
+          npm ci
+          npm run build
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The deployment token is fetched at run time with the OIDC identity and
+      # masked; it is never stored as a repository secret.
+      - name: Get Static Web App deployment token
+        id: swa
+        run: |
+          token=$(az staticwebapp secrets list \
+            --name "${{ needs.infra.outputs.static_web_app }}" \
+            --resource-group "${{ needs.infra.outputs.resource_group }}" \
+            --query "properties.apiKey" -o tsv)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.swa.outputs.token }}
+          action: upload
+          app_location: frontend/dist
+          output_location: ""
+          skip_app_build: true
+          skip_api_build: true
+
+      - name: Summary
+        run: echo "### Deployed to ${{ needs.infra.outputs.spa_origin }}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,158 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # bash -eo pipefail: a failing `terraform plan | tee` fails the step
+
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Scan the full git history for committed secrets
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:latest \
+            git /repo --redact --verbose --log-opts="--all"
+
+  app:
+    name: Lint, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            api/package-lock.json
+            functions/thumbnail/package-lock.json
+            frontend/package-lock.json
+
+      - name: Lint (ESLint, whole repo)
+        run: |
+          npm ci
+          npm run lint
+
+      - name: API unit tests
+        working-directory: api
+        run: |
+          npm ci
+          npm test
+
+      - name: Thumbnail function unit tests
+        working-directory: functions/thumbnail
+        run: |
+          npm ci
+          npm test
+
+      - name: Front-end build
+        working-directory: frontend
+        env:
+          VITE_ENTRA_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+          VITE_ENTRA_TENANT_ID: 00000000-0000-0000-0000-000000000000
+          VITE_API_BASE_URL: https://example.invalid/api
+        run: |
+          npm ci
+          npm run build
+
+  terraform:
+    name: Terraform fmt, validate, plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC token for Azure and GCP, no stored credentials
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff infra
+
+      - name: Validate all stacks (no backend)
+        run: |
+          for dir in infra/bootstrap/azure infra/bootstrap/gcp infra/azure infra/gcp; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+
+      - name: Authenticate to Google Cloud (workload identity federation)
+        if: vars.GCP_WIF_PROVIDER != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Plan infra/azure
+        id: azure
+        if: vars.AZURE_CLIENT_ID != ''
+        working-directory: infra/azure
+        run: |
+          terraform init -reconfigure \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
+          terraform plan -lock-timeout=5m -no-color -out=tfplan | tee plan.txt
+          {
+            echo "### infra/azure plan"
+            echo '```'
+            grep -E '^(Plan:|No changes|  # )' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # infra/gcp reads this stack's outputs; they exist only after the first apply.
+          if terraform output -json | grep -q '"key_vault_id"'; then
+            echo "applied=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Plan infra/gcp
+        if: vars.GCP_WIF_PROVIDER != '' && steps.azure.outputs.applied == 'true'
+        working-directory: infra/gcp
+        run: |
+          terraform init -reconfigure -backend-config="bucket=${{ vars.GCP_TFSTATE_BUCKET }}"
+          terraform plan -lock-timeout=5m -no-color -out=tfplan \
+            -var="project_id=${{ vars.GCP_PROJECT_ID }}" \
+            -var="region=${{ vars.GCP_REGION }}" \
+            -var="tfstate_resource_group=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -var="tfstate_storage_account=${{ vars.TFSTATE_STORAGE_ACCOUNT }}" | tee plan.txt
+          {
+            echo "### infra/gcp plan"
+            echo '```'
+            grep -E '^(Plan:|No changes|  # )' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Note skipped plans
+        if: vars.AZURE_CLIENT_ID == '' || vars.GCP_WIF_PROVIDER == '' || steps.azure.outputs.applied != 'true'
+        run: |
+          {
+            echo "### Skipped plans"
+            echo "- infra/azure: ${{ vars.AZURE_CLIENT_ID != '' && 'planned' || 'skipped (run bootstrap, set GitHub variables)' }}"
+            echo "- infra/gcp: planned only when GCP variables exist and infra/azure has been applied once"
+          } >> "$GITHUB_STEP_SUMMARY"

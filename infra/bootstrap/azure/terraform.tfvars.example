@@ -1,6 +1,10 @@
 # Copy to terraform.tfvars (gitignored) and fill in.
 subscription_id = "00000000-0000-0000-0000-000000000000"
 github_owner    = "your-github-username"
+# Numeric IDs used in the GitHub OIDC sub claim:
+#   gh api users/<owner> --jq .id   and   gh api repos/<owner>/<repo> --jq .id
+github_owner_id = 0
+github_repo_id  = 0
 github_repo     = "photo-gallery-multicloud"
 location        = "westeurope"
 

@@ -32,6 +32,16 @@ variable "github_repo" {
   default     = "photo-gallery-multicloud"
 }
 
+variable "github_owner_id" {
+  description = "Numeric ID of the GitHub owner (gh api users/<owner> --jq .id). Newer repositories put it in the OIDC sub claim."
+  type        = number
+}
+
+variable "github_repo_id" {
+  description = "Numeric ID of the GitHub repository (gh api repos/<owner>/<repo> --jq .id)."
+  type        = number
+}
+
 variable "budget_alert_email" {
   description = "Optional: e-mail for the monthly subscription budget alert. Leave empty to skip the budget."
   type        = string
