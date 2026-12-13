@@ -9,6 +9,9 @@ resource "random_string" "suffix" {
 
 locals {
   github_repo_full = "${var.github_owner}/${var.github_repo}"
+  # GitHub issues the OIDC sub claim for this repository with immutable IDs:
+  # repo:<owner>@<owner_id>/<repo>@<repo_id>:<context>
+  github_sub_prefix = "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repo}@${var.github_repo_id}"
   tags = {
     project    = var.project
     managed_by = "terraform"
@@ -109,7 +112,7 @@ resource "azuread_application_federated_identity_credential" "main" {
   description    = "Deploy workflow on pushes to main"
   audiences      = ["api://AzureADTokenExchange"]
   issuer         = "https://token.actions.githubusercontent.com"
-  subject        = "repo:${local.github_repo_full}:ref:refs/heads/main"
+  subject        = "${local.github_sub_prefix}:ref:refs/heads/main"
 }
 
 resource "azuread_application_federated_identity_credential" "pull_request" {
@@ -118,7 +121,7 @@ resource "azuread_application_federated_identity_credential" "pull_request" {
   description    = "terraform plan on pull requests"
   audiences      = ["api://AzureADTokenExchange"]
   issuer         = "https://token.actions.githubusercontent.com"
-  subject        = "repo:${local.github_repo_full}:pull_request"
+  subject        = "${local.github_sub_prefix}:pull_request"
 }
 
 # Admin consent for the Graph application permission.
