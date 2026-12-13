@@ -1,41 +1,41 @@
 # Photo Gallery — Multi-Cloud (Azure + Google Cloud)
 
-Microsoft Entra ID ile giriş yapılan bir fotoğraf galerisi. Kullanıcı fotoğraf yükler, yüklediklerini listeler,
-küçük resim (thumbnail) önizlemesini görür ve orijinali açar.
-Ön yüz, API, kimlik ve yapılandırma **Azure**'da; depolama, veritabanı ve görüntü işleme **Google Cloud**'da çalışır.
-Tüm altyapı Terraform ile (remote state), tüm dağıtım GitHub Actions ile yapılır. Bulutlara erişim
-OIDC / workload identity federation ile olur: **repoda ve CI'da hiçbir sır, hiçbir bulut anahtarı yoktur.**
+A photo gallery with Microsoft Entra ID sign-in. Users upload photos, list their uploads,
+see thumbnail previews and open the originals.
+The front end, API, identity and configuration run on **Azure**; storage, database and image processing run on **Google Cloud**.
+All infrastructure is managed with Terraform (remote state) and all deployments run in GitHub Actions. Access to the
+clouds uses OIDC / workload identity federation: **there are no secrets and no cloud keys in the repo or in CI.**
 
 | | |
 | --- | --- |
-| **Canlı adres** | https://victorious-grass-07041e50f.5.azurestaticapps.net |
-| **Demo video** | _[Demo video bağlantısı buraya eklenecek](#demo-video)_ |
-| **Katkıda bulunan** | Ayberk Şilen (tek kişilik proje) |
+| **Live site** | https://victorious-grass-07041e50f.5.azurestaticapps.net |
+| **Demo video** | _[Demo video link to be added](#demo-video)_ |
+| **Contributor** | Ayberk Şilen (solo project) |
 
-## İçindekiler
+## Contents
 
-- [Mimari](#mimari)
-- [Hangi bileşen hangi bulutta ve neden](#hangi-bileşen-hangi-bulutta-ve-neden)
-- [Bir yüklemenin yolculuğu](#bir-yüklemenin-yolculuğu)
-- [Repo yapısı](#repo-yapısı)
-- [Nasıl deploy edilir](#nasıl-deploy-edilir)
-- [Elle yapılanlar](#elle-yapılanlar)
-- [Güvenlik](#güvenlik)
-- [Maliyet](#maliyet)
-- [Katkılar](#katkılar)
+- [Architecture](#architecture)
+- [Which component runs on which cloud, and why](#which-component-runs-on-which-cloud-and-why)
+- [The journey of an upload](#the-journey-of-an-upload)
+- [Repository layout](#repository-layout)
+- [How to deploy](#how-to-deploy)
+- [Manual steps](#manual-steps)
+- [Security](#security)
+- [Cost](#cost)
+- [Contributions](#contributions)
 - [Demo video](#demo-video)
 
-## Mimari
+## Architecture
 
 ```mermaid
 flowchart LR
-    user(["Kullanıcı<br/>(tarayıcı)"])
+    user(["User<br/>(browser)"])
 
     subgraph azure["Microsoft Azure"]
         entra["Microsoft Entra ID<br/>app registration"]
         swa["Static Web Apps (Free)<br/>SPA: Vite + MSAL"]
         func["Azure Functions<br/>Node.js 22, Consumption<br/>managed identity"]
-        kv["Key Vault<br/>GCP yapılandırması"]
+        kv["Key Vault<br/>GCP configuration"]
         appi["Application Insights<br/>+ Log Analytics"]
     end
 
@@ -47,25 +47,25 @@ flowchart LR
         thumb["Cloud Run function<br/>Node.js 22 + sharp"]
     end
 
-    ga["Google Analytics 4<br/>upload_photo olayı"]
+    ga["Google Analytics 4<br/>upload_photo event"]
 
     subgraph github["GitHub"]
         repo["Repo (public)"]
         actions["GitHub Actions<br/>PR: test + plan<br/>main: apply + deploy"]
     end
 
-    user -- "(1) giriş (auth code + PKCE)" --> entra
-    user -- "statik dosyalar" --> swa
+    user -- "(1) sign-in (auth code + PKCE)" --> entra
+    user -- "static files" --> swa
     user -- "(2) REST + Bearer token" --> func
     func -. "Key Vault reference" .-> kv
-    func -- "(3) MI token → federe token" --> sts
-    func -- "imzalı POST / GET URL" --> gcs
-    func -- "kayıtlar" --> fs
-    user -- "(4) doğrudan yükleme (≤10 MB)" --> gcs
+    func -- "(3) MI token → federated token" --> sts
+    func -- "signed POST / GET URLs" --> gcs
+    func -- "records" --> fs
+    user -- "(4) direct upload (≤10 MB)" --> gcs
     gcs --> eventarc --> thumb
-    thumb -- "(5) thumbnail yaz" --> gcs
-    thumb -- "durum: READY" --> fs
-    user -- "(6) olay" --> ga
+    thumb -- "(5) write thumbnail" --> gcs
+    thumb -- "status: READY" --> fs
+    user -- "(6) event" --> ga
     func -.-> appi
 
     repo --> actions
@@ -73,57 +73,58 @@ flowchart LR
     actions -- "OIDC (WIF)" --> gcp
 ```
 
-Kısaca:
-1. Tarayıcı Entra ID'den token alır.
-2. Azure Function token'ı doğrular ve GCP'ye **anahtarsız** erişir: kendi managed identity token'ını GCP STS'te
-   federe bir token'a çevirir.
-3. Fotoğrafın kendisi API'den geçmez. Tarayıcı onu imzalı bir POST politikasıyla doğrudan Cloud Storage'a yükler.
-4. Yükleme bir olay üretir. Cloud Run function thumbnail'i yazar ve Firestore kaydını `READY` yapar.
+In short:
+1. The browser gets a token from Entra ID.
+2. The Azure Function validates the token and reaches GCP **without keys**: it exchanges its own managed identity
+   token for a federated token at GCP STS.
+3. The photo itself never passes through the API. The browser uploads it directly to Cloud Storage with a signed POST policy.
+4. The upload emits an event. The Cloud Run function writes the thumbnail and sets the Firestore record to `READY`.
 
-## Hangi bileşen hangi bulutta ve neden
+## Which component runs on which cloud, and why
 
-### Neden Google Cloud? (AWS'den geçiş)
+### Why Google Cloud? (moving off AWS)
 
-Proje başta **Azure + AWS** olarak tasarlandı: S3, Lambda, DynamoDB ve S3 presigned URL'leri.
-Yeni açılan AWS hesabı **hesap doğrulaması tamamlanana kadar kısıtlandı**: kuruluş politikası (SCP) gerekli
-servis çağrılarını açıkça reddetti (`explicit deny`). Teslim süresi içinde doğrulamanın bitmesi garanti
-olmadığından ikinci bulut **Google Cloud** oldu. Mimari aynı kaldı, servisler birebir karşılıklarıyla değişti:
+The project was first designed as **Azure + AWS**: S3, Lambda, DynamoDB and S3 presigned URLs.
+The newly opened AWS account was **restricted until account verification completed**: an organization policy (SCP)
+explicitly denied the required service calls (`explicit deny`). Since verification was not guaranteed to finish
+before the deadline, the second cloud became **Google Cloud**. The architecture stayed the same; each service was
+replaced with its direct equivalent:
 
-| AWS (ilk tasarım) | Google Cloud (uygulanan) | Not |
+| AWS (original design) | Google Cloud (implemented) | Note |
 | --- | --- | --- |
 | S3 (private bucket) | Cloud Storage (private bucket, public access prevention) | |
-| S3 presigned POST | GCS V4 signed POST policy | 10 MB ve dosya türü sınırı aynen korundu |
-| Lambda (S3 event) | Cloud Run function (Eventarc `object.finalized`) | `sharp` ile thumbnail |
-| DynamoDB | Firestore (native mode) | TTL ile yarım kalan yüklemeler silinir |
-| Key Vault'ta AWS erişim anahtarı | **Anahtar yok:** Workload Identity Federation | Daha güvenli bir sonuç |
+| S3 presigned POST | GCS V4 signed POST policy | 10 MB and file-type limits kept as is |
+| Lambda (S3 event) | Cloud Run function (Eventarc `object.finalized`) | Thumbnails with `sharp` |
+| DynamoDB | Firestore (native mode) | Abandoned uploads are deleted via TTL |
+| AWS access key in Key Vault | **No key:** Workload Identity Federation | A more secure outcome |
 
-### Bileşenler
+### Components
 
-| Bileşen | Bulut | Ne yapar | Neden burada |
+| Component | Cloud | What it does | Why here |
 | --- | --- | --- | --- |
-| **Entra ID app registration** | Azure | Kullanıcı girişi; API kapsamı `Photos.ReadWrite` | Ödevin kimlik gereksinimi; MSAL ile SPA'da PKCE akışı |
-| **Static Web Apps** (Free) | Azure | SPA'yı yayınlar; CSP ve güvenlik başlıkları | Ücretsiz katman, global CDN, Actions'tan tek adımda deploy |
-| **Azure Functions** (Y1 Consumption, Windows) | Azure | REST API; JWT doğrulama; imzalı URL üretimi; Firestore kayıtları | 0'a ölçeklenir; **managed identity** sayesinde GCP'ye anahtarsız erişim |
-| **Key Vault** (RBAC) | Azure | GCP proje, bucket, servis hesabı ve WIF audience değerleri | Yapılandırma koddan ayrı; Function App'e *Key Vault reference* olarak verilir |
-| **Application Insights + Log Analytics** | Azure | API logları ve hataları | Günlük 0,1 GB kota ile ücretsiz kotada kalır |
-| **Cloud Storage** | Google Cloud | Orijinaller (`originals/`) ve thumbnail'ler (`thumbnails/`) | Private; imzalı POST politikası boyut ve türü **sunucu tarafında** zorlar; `us-central1` ücretsiz kotası |
-| **Firestore** (native) | Google Cloud | `users/{oid}/photos/{id}` kayıtları, `PENDING → READY/FAILED` | Sunucusuz, ücretsiz günlük kota, TTL desteği |
-| **Cloud Run function** (2nd gen) | Google Cloud | Yükleme olayında en fazla 400 px'lik WebP thumbnail üretir | Storage olayıyla yerel tetikleme; min 0 instance |
-| **Workload Identity Federation** | Google Cloud | Azure managed identity ve GitHub OIDC token'larını kabul eder | Servis hesabı anahtarı gerekmez |
-| **Google Analytics 4** | Google | `upload_photo` özel olayı (`file_type`, `file_size_kb`) | gtag.js ile, GTM yok |
-| **GitHub Actions** | GitHub | PR kontrolleri + `terraform plan`; main'de apply + deploy | OIDC ile her iki buluta sırsız erişim |
+| **Entra ID app registration** | Azure | User sign-in; API scope `Photos.ReadWrite` | The assignment's identity requirement; PKCE flow in the SPA with MSAL |
+| **Static Web Apps** (Free) | Azure | Serves the SPA; CSP and security headers | Free tier, global CDN, one-step deploy from Actions |
+| **Azure Functions** (Y1 Consumption, Windows) | Azure | REST API; JWT validation; signed URL generation; Firestore records | Scales to zero; keyless access to GCP thanks to its **managed identity** |
+| **Key Vault** (RBAC) | Azure | GCP project, bucket, service account and WIF audience values | Configuration kept out of code; passed to the Function App as *Key Vault references* |
+| **Application Insights + Log Analytics** | Azure | API logs and errors | Stays within the free quota with a 0.1 GB daily cap |
+| **Cloud Storage** | Google Cloud | Originals (`originals/`) and thumbnails (`thumbnails/`) | Private; the signed POST policy enforces size and type **server-side**; `us-central1` free quota |
+| **Firestore** (native) | Google Cloud | `users/{oid}/photos/{id}` records, `PENDING → READY/FAILED` | Serverless, free daily quota, TTL support |
+| **Cloud Run function** (2nd gen) | Google Cloud | Produces a WebP thumbnail of at most 400 px on each upload event | Native trigger on storage events; min 0 instances |
+| **Workload Identity Federation** | Google Cloud | Accepts Azure managed identity and GitHub OIDC tokens | No service account key needed |
+| **Google Analytics 4** | Google | `upload_photo` custom event (`file_type`, `file_size_kb`) | Via gtag.js, no GTM |
+| **GitHub Actions** | GitHub | PR checks + `terraform plan`; apply + deploy on main | Secretless access to both clouds via OIDC |
 
-**Bölgeler:**
-- Azure: Static Web App **eastus2**; Function App, Key Vault ve storage **swedencentral**. Yeni abonelikte
-  westeurope yeni müşteri kabul etmedi. Ayrıntı: [bootstrap README](infra/bootstrap/README.md#bölge-notu-azure).
-- Google Cloud: **us-central1** (Cloud Storage ücretsiz kotası için); Firestore **nam5**.
+**Regions:**
+- Azure: Static Web App in **eastus2**; Function App, Key Vault and storage in **swedencentral**. On the new
+  subscription, westeurope was not accepting new customers. Details: [bootstrap README](infra/bootstrap/README.md#region-note-azure).
+- Google Cloud: **us-central1** (for the Cloud Storage free quota); Firestore in **nam5**.
 
-## Bir yüklemenin yolculuğu
+## The journey of an upload
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor U as Tarayıcı
+    actor U as Browser
     participant E as Entra ID
     participant F as Azure Function
     participant S as GCP STS
@@ -131,196 +132,196 @@ sequenceDiagram
     participant D as Firestore
     participant T as Thumbnail function
 
-    U->>E: Giriş (MSAL, PKCE)
+    U->>E: Sign in (MSAL, PKCE)
     E-->>U: Access token (scp=Photos.ReadWrite)
-    U->>F: POST /api/photos/uploads (ad, tür, boyut)
-    F->>F: Token doğrula, tür ve boyutu kontrol et
-    F->>S: Managed identity token → federe GCP token
-    F->>D: Kayıt: PENDING (24 saat TTL)
-    F-->>U: İmzalı POST politikası (≤10 MB, tam Content-Type)
-    U->>G: Dosyayı doğrudan yükle
-    G->>T: object.finalized olayı (Eventarc)
-    T->>G: thumbnails/ altına WebP yaz
-    T->>D: READY + boyutlar
+    U->>F: POST /api/photos/uploads (name, type, size)
+    F->>F: Validate token, check type and size
+    F->>S: Managed identity token → federated GCP token
+    F->>D: Record: PENDING (24-hour TTL)
+    F-->>U: Signed POST policy (≤10 MB, exact Content-Type)
+    U->>G: Upload the file directly
+    G->>T: object.finalized event (Eventarc)
+    T->>G: Write WebP under thumbnails/
+    T->>D: READY + dimensions
     U->>F: GET /api/photos
-    F-->>U: Liste + 15 dk geçerli imzalı thumbnail URL'leri
+    F-->>U: List + signed thumbnail URLs valid for 15 min
 ```
 
-## Repo yapısı
+## Repository layout
 
-| Klasör | İçerik |
+| Folder | Contents |
 | --- | --- |
-| `frontend/` | Vite + vanilla JS SPA (MSAL, doğrudan GCS yükleme, GA4 `upload_photo` olayı) |
-| `api/` | Azure Functions (Node.js v4 programlama modeli) + birim testleri |
-| `functions/thumbnail/` | Cloud Storage olayıyla tetiklenen, thumbnail üreten Cloud Run function + birim testleri |
-| `infra/bootstrap/` | Remote state + GitHub OIDC/WIF (bir kez, elle uygulanır) — [README](infra/bootstrap/README.md) |
-| `infra/azure/` | Static Web App, Function App, Key Vault, Entra app registration'lar — [README](infra/azure/README.md) |
-| `infra/gcp/` | Cloud Storage, Firestore, Cloud Run function, Azure→GCP federasyonu — [README](infra/gcp/README.md) |
-| `.github/workflows/` | `pr.yml`: sır taraması, lint, test, build, `terraform plan` · `deploy.yml`: main'e merge'de apply + deploy |
+| `frontend/` | Vite + vanilla JS SPA (MSAL, direct GCS upload, GA4 `upload_photo` event) |
+| `api/` | Azure Functions (Node.js v4 programming model) + unit tests |
+| `functions/thumbnail/` | Cloud Run function triggered by Cloud Storage events that produces thumbnails + unit tests |
+| `infra/bootstrap/` | Remote state + GitHub OIDC/WIF (applied once, manually) — [README](infra/bootstrap/README.md) |
+| `infra/azure/` | Static Web App, Function App, Key Vault, Entra app registrations — [README](infra/azure/README.md) |
+| `infra/gcp/` | Cloud Storage, Firestore, Cloud Run function, Azure→GCP federation — [README](infra/gcp/README.md) |
+| `.github/workflows/` | `pr.yml`: secret scan, lint, test, build, `terraform plan` · `deploy.yml`: apply + deploy on merge to main |
 
-Terraform state'leri:
-- `infra/bootstrap`: **yerel**, çünkü remote backend'i kendisi oluşturur.
-- `infra/azure`: Azure Storage'da (Entra ID ile erişim, erişim anahtarı kapalı).
-- `infra/gcp`: Cloud Storage'da.
+Terraform state:
+- `infra/bootstrap`: **local**, because it creates the remote backend itself.
+- `infra/azure`: in Azure Storage (Entra ID access, access keys disabled).
+- `infra/gcp`: in Cloud Storage.
 
-## Nasıl deploy edilir
+## How to deploy
 
-### 1. Bir kez: ön koşullar ve bootstrap
+### 1. Once: prerequisites and bootstrap
 
-Adım adım anlatım [infra/bootstrap/README.md](infra/bootstrap/README.md)'de. Özetle:
+Step-by-step instructions are in [infra/bootstrap/README.md](infra/bootstrap/README.md). In summary:
 
-1. Azure, Google Cloud, GitHub ve GA4 hesapları; `terraform`, `az`, `gcloud`, `gh`, `node 22` araçları.
-2. GCP projesini konsoldan açıp faturalandırmaya bağlayın.
-3. `infra/bootstrap/azure` ve `infra/bootstrap/gcp` stack'lerini yerelde `terraform apply` ile uygulayın.
-   Bunlar state depolarını, GitHub OIDC kimliklerini ve CI yetkilerini oluşturur.
-4. Çıktıları GitHub *variables* olarak kaydedin (sır değildir):
+1. Azure, Google Cloud, GitHub and GA4 accounts; the `terraform`, `az`, `gcloud`, `gh` and `node 22` tools.
+2. Create the GCP project in the console and link it to billing.
+3. Apply the `infra/bootstrap/azure` and `infra/bootstrap/gcp` stacks locally with `terraform apply`.
+   They create the state stores, the GitHub OIDC identities and the CI permissions.
+4. Save the outputs as GitHub *variables* (they are not secrets):
    - `powershell -File infra/bootstrap/set-github-variables.ps1`
    - `gh variable set GA_MEASUREMENT_ID --body G-…`
 
-### 2. Her değişiklik: PR'da plan, merge'de deploy
+### 2. Every change: plan on PR, deploy on merge
 
 ```mermaid
 flowchart LR
-    A["Dal + commit"] --> B["Pull request"]
+    A["Branch + commit"] --> B["Pull request"]
     B --> C["pr.yml<br/>gitleaks · lint · test · build<br/>terraform fmt / validate / plan"]
-    C --> D{"İnceleme"}
+    C --> D{"Review"}
     D -- "merge (squash)" --> E["deploy.yml"]
-    E --> F["infra/azure apply"] --> G["infra/gcp apply<br/>(thumbnail function dahil)"]
+    E --> F["infra/azure apply"] --> G["infra/gcp apply<br/>(including the thumbnail function)"]
     G --> H["API deploy<br/>+ restart + health smoke test"]
-    G --> I["Ön yüz build<br/>+ Static Web Apps deploy"]
+    G --> I["Front-end build<br/>+ Static Web Apps deploy"]
 ```
 
-- **PR açıldığında** (`pr.yml`):
-  - Tüm git geçmişinde gitleaks sır taraması.
-  - ESLint, API ve fonksiyon testleri (`node:test`), ön yüz build'i.
-  - `terraform fmt -check`, dört stack için `validate`, `infra/azure` ve `infra/gcp` için `plan`.
-- **main'e merge edildiğinde** (`deploy.yml`) sırasıyla:
+- **When a PR is opened** (`pr.yml`):
+  - gitleaks secret scan over the whole git history.
+  - ESLint, API and function tests (`node:test`), front-end build.
+  - `terraform fmt -check`, `validate` for all four stacks, `plan` for `infra/azure` and `infra/gcp`.
+- **When merged to main** (`deploy.yml`), in order:
   1. `infra/azure` apply.
-  2. Azure çıktıları okunur, `infra/gcp` apply. GCP yapılandırması Key Vault'a yazılır; thumbnail fonksiyonu
-     Cloud Build ile derlenir.
-  3. Paralel iki iş:
-     - **API:** Function App'e zip deploy, restart, `/api/health` testi.
-     - **Ön yüz:** Terraform çıktılarıyla (client id, API adresi, GA ID) build, ardından Static Web Apps'e yükleme.
-- Elle tetikleme: Actions → *Deploy* → *Run workflow* (`workflow_dispatch`).
+  2. Azure outputs are read, then `infra/gcp` apply. The GCP configuration is written to Key Vault; the thumbnail
+     function is built with Cloud Build.
+  3. Two jobs in parallel:
+     - **API:** zip deploy to the Function App, restart, `/api/health` check.
+     - **Front end:** build with the Terraform outputs (client id, API URL, GA ID), then upload to Static Web Apps.
+- Manual trigger: Actions → *Deploy* → *Run workflow* (`workflow_dispatch`).
 
-### Yerelde çalıştırma ve test
+### Running and testing locally
 
 ```bash
-npm ci && npm run lint                          # kök: ESLint
-cd api && npm ci && npm test                    # API birim testleri
-cd functions/thumbnail && npm ci && npm test    # thumbnail birim testleri
-cd frontend && npm ci && npm run dev            # http://localhost:5173 (ayarlar: frontend/.env.example)
+npm ci && npm run lint                          # root: ESLint
+cd api && npm ci && npm test                    # API unit tests
+cd functions/thumbnail && npm ci && npm test    # thumbnail unit tests
+cd frontend && npm ci && npm run dev            # http://localhost:5173 (settings: frontend/.env.example)
 ```
 
-## Elle yapılanlar
+## Manual steps
 
-Terraform ya da CI ile otomatikleştirilemeyen veya bilinçli olarak elle bırakılan adımlar:
+Steps that cannot be automated with Terraform or CI, or that were deliberately left manual:
 
-| # | Adım | Neden elle |
+| # | Step | Why manual |
 | --- | --- | --- |
-| 1 | Azure, Google Cloud, GitHub ve Google Analytics hesaplarının açılması | Hesap açma otomatikleştirilemez |
-| 2 | Araçların kurulumu (`terraform`, `az`, `gcloud`, `gh`, `gitleaks`, `node`) | Geliştirici makinesi |
-| 3 | `az login`, `gcloud auth login`, `gcloud auth application-default login`, `gh auth login` | Etkileşimli giriş |
-| 4 | **GCP projesi `ayberk-photo-gallery-1213`** konsoldan oluşturuldu ve Free Trial faturalandırma hesabına bağlandı | Terraform ile proje oluşturmak kuruluş ya da faturalandırma düzeyinde ek yetki ister |
-| 5 | GitHub reposunun (public) oluşturulması | Bootstrap'ın OIDC kimlikleri repo adına bağlıdır |
-| 6 | GitHub'da **secret scanning** ve **push protection**'ın açılması | Repo güvenlik ayarı |
-| 7 | `infra/bootstrap/azure` ve `infra/bootstrap/gcp` için yerelde `terraform apply` (state yerel ve gitignore'da) | Tavuk-yumurta: remote state ve CI kimlikleri bunlarla oluşur |
-| 8 | Bootstrap tfvars'a GitHub owner ve repo **sayısal ID**'lerinin yazılması (`gh api …`) | GitHub bu repo için OIDC `sub` değerini ID'li biçimde gönderiyor |
-| 9 | GitHub *variables* (`set-github-variables.ps1`) | Bootstrap çıktıları CI'a aktarılır; sır içermez |
-| 10 | GA4 property + web data stream; Measurement ID `G-GBME727DHW` repo variable olarak | GA4 yönetimi Terraform'da yok |
-| 11 | GitHub'da "Keep my email addresses private" | Public repoda commit e-postası gizliliği |
-| 12 | İlk deploy'dan sonra bootstrap'ı `grant_me_key_vault_reader = true` ile yeniden uygulamak: operatöre Key Vault üzerinde **Key Vault Reader** (yalnızca secret adları) | Vault `infra/azure` ile oluşur; kişisel nesne ID'si public CI loglarına düşmesin diye atama yerelde yapılır |
-| 13 | _Yapılacak:_ `main` için branch koruması (PR ve CI kontrolleri zorunlu) | Repo ayarı |
+| 1 | Opening the Azure, Google Cloud, GitHub and Google Analytics accounts | Account sign-up cannot be automated |
+| 2 | Installing the tools (`terraform`, `az`, `gcloud`, `gh`, `gitleaks`, `node`) | Developer machine |
+| 3 | `az login`, `gcloud auth login`, `gcloud auth application-default login`, `gh auth login` | Interactive sign-in |
+| 4 | **GCP project `ayberk-photo-gallery-1213`** created in the console and linked to the Free Trial billing account | Creating a project with Terraform requires extra permissions at the organization or billing level |
+| 5 | Creating the GitHub repository (public) | The bootstrap OIDC identities are bound to the repo name |
+| 6 | Enabling **secret scanning** and **push protection** on GitHub | Repository security setting |
+| 7 | Local `terraform apply` for `infra/bootstrap/azure` and `infra/bootstrap/gcp` (state is local and gitignored) | Chicken-and-egg: these create the remote state and the CI identities |
+| 8 | Writing the GitHub owner and repo **numeric IDs** into the bootstrap tfvars (`gh api …`) | GitHub sends the OIDC `sub` claim for this repo in the ID-based format |
+| 9 | GitHub *variables* (`set-github-variables.ps1`) | Passes bootstrap outputs to CI; contains no secrets |
+| 10 | GA4 property + web data stream; Measurement ID `G-GBME727DHW` as a repo variable | GA4 administration is not in Terraform |
+| 11 | "Keep my email addresses private" on GitHub | Commit email privacy in a public repo |
+| 12 | After the first deploy, re-applying bootstrap with `grant_me_key_vault_reader = true`: **Key Vault Reader** on the Key Vault for the operator (secret names only) | The vault is created by `infra/azure`; the assignment is made locally so the personal object ID does not end up in public CI logs |
+| 13 | _To do:_ branch protection for `main` (PRs and CI checks required) | Repository setting |
 
-Ayrıntılı komutlar: [infra/bootstrap/README.md](infra/bootstrap/README.md).
+Detailed commands: [infra/bootstrap/README.md](infra/bootstrap/README.md).
 
-## Güvenlik
+## Security
 
-- **Sırsız CI:** Azure'a OIDC federated credential, GCP'ye Workload Identity Federation ile erişilir. GitHub'da
-  yalnızca *variables* var. SWA dağıtım token'ı çalışma anında `az` ile alınır ve loglarda maskelenir.
-- **Anahtarsız uygulama:**
-  - Azure Function → GCP erişimi managed identity + WIF ile; servis hesabı anahtarı yok.
-  - GCP havuzu yalnızca bu Function App'in managed identity'sini kabul eder.
-  - URL'ler IAM `signBlob` ile imzalanır.
+- **Secretless CI:** Azure is accessed with an OIDC federated credential, GCP with Workload Identity Federation. GitHub
+  holds only *variables*. The SWA deployment token is fetched with `az` at run time and masked in the logs.
+- **Keyless application:**
+  - Azure Function → GCP access uses managed identity + WIF; there is no service account key.
+  - The GCP pool accepts only this Function App's managed identity.
+  - URLs are signed with IAM `signBlob`.
 - **API:**
-  - Her istekte Entra token'ı doğrulanır (imza, issuer, audience, `scp`).
-  - Veri kullanıcıya göre ayrıktır (`oid`).
-  - CORS yalnızca SWA adresine ve yerel geliştirme adresine izin verir.
-- **Yükleme kısıtları:**
-  - İmzalı POST politikası türü (JPEG, PNG, WebP, GIF) ve 10 MB sınırını GCS tarafında zorlar.
-  - Thumbnail fonksiyonu boyutu tekrar kontrol eder.
-- **Gizlilik:** Bucket'lar private (public access prevention). Görüntüler 15 dakika geçerli imzalı URL ile açılır.
-- **Ön yüz:** Static Web Apps üzerinde katı CSP ve güvenlik başlıkları.
-- **Repo:**
-  - gitignore'da state, tfvars, env ve anahtar kalıpları var.
-  - Her PR'da tüm geçmişte gitleaks taraması çalışır.
-  - GitHub secret scanning ve push protection açık.
-- **En az yetki:** CI kimliklerinin yetkileri ve bilinen ödünleşimler
-  [bootstrap README](infra/bootstrap/README.md#ci-kimliklerinin-yetkileri-en-az-yetki-notları)'de.
+  - The Entra token is validated on every request (signature, issuer, audience, `scp`).
+  - Data is separated per user (`oid`).
+  - CORS allows only the SWA origin and the local development origin.
+- **Upload limits:**
+  - The signed POST policy enforces the type (JPEG, PNG, WebP, GIF) and the 10 MB limit on the GCS side.
+  - The thumbnail function checks the size again.
+- **Privacy:** Buckets are private (public access prevention). Images are opened via signed URLs valid for 15 minutes.
+- **Front end:** Strict CSP and security headers on Static Web Apps.
+- **Repository:**
+  - The gitignore covers state, tfvars, env and key file patterns.
+  - Every PR runs a gitleaks scan over the full history.
+  - GitHub secret scanning and push protection are enabled.
+- **Least privilege:** CI identity permissions and known trade-offs are in the
+  [bootstrap README](infra/bootstrap/README.md#ci-identity-permissions-least-privilege-notes).
 
-## Maliyet
+## Cost
 
-### Tahmin
+### Estimate
 
-Tüm servisler ücretsiz katmanda ya da 0'a ölçeklenir. Varsayım: ödev ve demo kullanımı (aylık birkaç yüz
-istek, 1 GB'tan az fotoğraf). Fiyatlar liste fiyatlarıdır, KDV hariç.
+Every service is on a free tier or scales to zero. Assumption: assignment and demo usage (a few hundred requests
+per month, less than 1 GB of photos). Prices are list prices, excluding VAT.
 
-| Servis | Ücretsiz kota / fiyat | Beklenen aylık maliyet |
+| Service | Free quota / price | Expected monthly cost |
 | --- | --- | --- |
-| Static Web Apps | Free plan | 0 $ |
-| Azure Functions (Consumption) | Aylık 1M çalıştırma + 400.000 GB-s ücretsiz | 0 $ |
-| Function storage account (Standard LRS) | Depolama + işlem başına ücret | < 0,10 $ |
-| Terraform state storage account | Birkaç KB | < 0,01 $ |
-| Key Vault (Standard) | 10.000 işlem başına 0,03 $ | < 0,01 $ |
-| Log Analytics + Application Insights | Aylık 5 GB ücretsiz; günlük 0,1 GB kota | 0 $ |
-| Entra ID | Free | 0 $ |
-| Cloud Storage (`us-central1`) | 5 GB-ay + işlem kotası Always Free | 0 $ |
-| Firestore | 1 GiB, günde 50.000 okuma / 20.000 yazma ücretsiz | 0 $ |
-| Cloud Run functions | Aylık 2M çağrı ücretsiz; min 0 instance | 0 $ |
-| Eventarc / Pub/Sub | Pub/Sub aylık 10 GB ücretsiz | 0 $ |
-| Cloud Build | Aylık 2.500 build-dakika ücretsiz | 0 $ |
-| Artifact Registry (fonksiyon imajı) | 0,5 GB ücretsiz, sonrası 0,10 $/GB-ay | < 0,10 $ |
-| IAM / STS / Workload Identity Federation | Ücretsiz | 0 $ |
-| Google Analytics 4 | Ücretsiz | 0 $ |
-| GitHub Actions | Public repoda ücretsiz | 0 $ |
-| **Toplam** | | **≈ 0 $ (en kötü durumda < 1 $/ay)** |
+| Static Web Apps | Free plan | $0 |
+| Azure Functions (Consumption) | 1M executions + 400,000 GB-s free per month | $0 |
+| Function storage account (Standard LRS) | Storage + per-transaction charges | < $0.10 |
+| Terraform state storage account | A few KB | < $0.01 |
+| Key Vault (Standard) | $0.03 per 10,000 operations | < $0.01 |
+| Log Analytics + Application Insights | 5 GB free per month; 0.1 GB daily cap | $0 |
+| Entra ID | Free | $0 |
+| Cloud Storage (`us-central1`) | 5 GB-months + operations quota, Always Free | $0 |
+| Firestore | 1 GiB, 50,000 reads / 20,000 writes per day free | $0 |
+| Cloud Run functions | 2M invocations free per month; min 0 instances | $0 |
+| Eventarc / Pub/Sub | Pub/Sub 10 GB free per month | $0 |
+| Cloud Build | 2,500 build-minutes free per month | $0 |
+| Artifact Registry (function image) | 0.5 GB free, then $0.10/GB-month | < $0.10 |
+| IAM / STS / Workload Identity Federation | Free | $0 |
+| Google Analytics 4 | Free | $0 |
+| GitHub Actions | Free for public repos | $0 |
+| **Total** | | **≈ $0 (worst case < $1/month)** |
 
-Notlar:
-- Google Cloud kullanımı Free Trial kredisinden düşer. Azure'da hiçbir kaynak sabit ücretli değildir.
-- Function App, Cloud Run function ve Static Web App boştayken ücret almaz.
-- İş bitince temizlik:
-  - `terraform destroy` sırası: `infra/gcp` → `infra/azure` → bootstrap.
-  - Ya da GCP projesini ve Azure resource group'larını silmek.
+Notes:
+- Google Cloud usage is deducted from the Free Trial credit. No Azure resource has a fixed charge.
+- The Function App, Cloud Run function and Static Web App cost nothing while idle.
+- Cleanup when done:
+  - `terraform destroy` order: `infra/gcp` → `infra/azure` → bootstrap.
+  - Or delete the GCP project and the Azure resource groups.
 
-### Gerçek maliyet
+### Actual cost
 
-**İki bulutta da gerçek harcama 0.**
+**Actual spend on both clouds is 0.**
 
-> **Not:**
-> - Ekran görüntüleri **13 Aralık 2026, 19:40**'ta alındı.
-> - Bulut sağlayıcılarının maliyet verileri **8–24 saat gecikmeli** gelir; bu yüzden aynı günün kullanımı
->   görüntülere henüz yansımamış olabilir.
-> - Beklenen tutar yine de yukarıdaki tahmine göre ≈ 0 $.
+> **Note:**
+> - The screenshots were taken on **13 December 2026, 19:40**.
+> - Cloud providers' cost data arrives with an **8–24 hour delay**, so same-day usage may not yet be reflected
+>   in the screenshots.
+> - The expected amount is still ≈ $0, per the estimate above.
 
-**Azure — Cost Management** (abonelik, Aralık 2026, birikimli): *No cost reported during this period.*
+**Azure — Cost Management** (subscription, December 2026, accumulated): *No cost reported during this period.*
 
-![Azure Cost Management: Aralık 2026 için raporlanan maliyet yok](docs/cost-azure.png)
+![Azure Cost Management: no cost reported for December 2026](docs/cost-azure.png)
 
-**Google Cloud — Billing** (1–13 Aralık 2026): TRY 0,00; Free Trial kredisinin tamamı duruyor.
+**Google Cloud — Billing** (1–13 December 2026): TRY 0.00; the full Free Trial credit remains.
 
-![Google Cloud Billing: 1–13 Aralık 2026 harcaması TRY 0,00](docs/cost-gcp.png)
+![Google Cloud Billing: spend for 1–13 December 2026 is TRY 0.00](docs/cost-gcp.png)
 
-## Katkılar
+## Contributions
 
-| Kişi | Katkı |
+| Person | Contribution |
 | --- | --- |
-| **Ayberk Şilen** | Tek kişilik proje: mimari, ön yüz, API, thumbnail fonksiyonu, Terraform (bootstrap, Azure, GCP), GitHub Actions, güvenlik, dokümantasyon ve demo |
+| **Ayberk Şilen** | Solo project: architecture, front end, API, thumbnail function, Terraform (bootstrap, Azure, GCP), GitHub Actions, security, documentation and demo |
 
 ## Demo video
 
-_[Demo video bağlantısı buraya eklenecek](#demo-video)_
+_[Demo video link to be added](#demo-video)_
 
-Videoda gösterilenler:
-- Giriş, yükleme, thumbnail ve önizleme.
-- GA4 DebugView'da `upload_photo` olayı.
-- Bir PR'da `terraform plan`, merge sonrasında otomatik deploy.
+The video shows:
+- Sign-in, upload, thumbnail and preview.
+- The `upload_photo` event in GA4 DebugView.
+- `terraform plan` on a PR, then the automatic deploy after merge.
