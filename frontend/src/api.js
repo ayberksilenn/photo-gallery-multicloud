@@ -25,7 +25,12 @@ export async function listPhotos() {
   return items;
 }
 
-/** Returns { photoId, upload: { url, fields }, maxBytes } for a presigned S3 POST. */
+/** One photo including a short-lived signed URL of the original. */
+export function getPhoto(photoId) {
+  return request(`/photos/${encodeURIComponent(photoId)}`);
+}
+
+/** Returns { photoId, upload: { url, fields }, maxBytes } for a signed Cloud Storage POST. */
 export function requestUpload(file) {
   return request('/photos/uploads', {
     method: 'POST',

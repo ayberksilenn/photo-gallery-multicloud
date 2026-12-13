@@ -21,7 +21,7 @@ export function initAnalytics(measurementId) {
   enabled = true;
 }
 
-/** Custom GA4 event sent after a photo reached S3 successfully. No personal data. */
+/** Custom GA4 event sent after a photo reached Cloud Storage successfully. No personal data. */
 export function trackUploadPhoto(file) {
   if (!enabled) return;
   window.gtag('event', 'upload_photo', {

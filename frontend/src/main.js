@@ -1,9 +1,9 @@
 import './style.css';
-import { deletePhoto, listPhotos, requestUpload } from './api.js';
+import { deletePhoto, getPhoto, listPhotos, requestUpload } from './api.js';
 import { initAnalytics, trackUploadPhoto } from './analytics.js';
 import { initAuth, signIn, signOut } from './auth.js';
 import { config, missingConfig } from './config.js';
-import { uploadToS3 } from './upload.js';
+import { uploadToStorage } from './upload.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -37,7 +37,7 @@ const state = {
   current: null,
 };
 
-const URL_REFRESH_AFTER_MS = 10 * 60 * 1000; // presigned GET URLs live 15 minutes
+const URL_REFRESH_AFTER_MS = 10 * 60 * 1000; // signed GET URLs live 15 minutes
 const POLL_INTERVAL_MS = 2000;
 const POLL_MAX_ATTEMPTS = 30;
 
@@ -202,7 +202,7 @@ async function uploadOne(file) {
     row.status('Hazırlanıyor…');
     const { upload } = await requestUpload(file);
     row.status('Yükleniyor…');
-    await uploadToS3(upload, file, (fraction) => row.progress(fraction));
+    await uploadToStorage(upload, file, (fraction) => row.progress(fraction));
     trackUploadPhoto(file);
     row.done();
   } catch (err) {
@@ -274,10 +274,18 @@ function wireViewer() {
 }
 
 async function openViewer(photo) {
-  // Presigned URLs expire; refresh the list first if it is getting old.
+  // Thumbnail URLs expire after 15 minutes: refresh the grid if it is getting old.
   if (Date.now() - state.loadedAt > URL_REFRESH_AFTER_MS) {
-    await loadPhotos({ quiet: true });
-    photo = state.photos.find((p) => p.id === photo.id) ?? photo;
+    loadPhotos({ quiet: true });
+  }
+  // The original's signed URL is requested only when it is actually viewed.
+  if (photo.status === 'READY') {
+    try {
+      photo = { ...photo, ...(await getPhoto(photo.id)) };
+    } catch (err) {
+      window.alert(`Fotoğraf açılamadı: ${err.message}`);
+      return;
+    }
   }
   state.current = photo;
 
