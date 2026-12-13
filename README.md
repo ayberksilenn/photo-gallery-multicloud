@@ -229,7 +229,8 @@ Terraform ya da CI ile otomatikleştirilemeyen veya bilinçli olarak elle bırak
 | 9 | GitHub *variables* (`set-github-variables.ps1`) | Bootstrap çıktıları CI'a aktarılır; sır içermez |
 | 10 | GA4 property + web data stream; Measurement ID `G-GBME727DHW` repo variable olarak | GA4 yönetimi Terraform'da yok |
 | 11 | GitHub'da "Keep my email addresses private" | Public repoda commit e-postası gizliliği |
-| 12 | _Yapılacak:_ `main` için branch koruması (PR ve CI kontrolleri zorunlu) | Repo ayarı |
+| 12 | İlk deploy'dan sonra bootstrap'ı `grant_me_key_vault_reader = true` ile yeniden uygulamak: operatöre Key Vault üzerinde **Key Vault Reader** (yalnızca secret adları) | Vault `infra/azure` ile oluşur; kişisel nesne ID'si public CI loglarına düşmesin diye atama yerelde yapılır |
+| 13 | _Yapılacak:_ `main` için branch koruması (PR ve CI kontrolleri zorunlu) | Repo ayarı |
 
 Ayrıntılı komutlar: [infra/bootstrap/README.md](infra/bootstrap/README.md).
 
@@ -293,11 +294,21 @@ Notlar:
 
 ### Gerçek maliyet
 
-<!-- Ekran görüntülerini docs/ altına ekleyip aşağıdaki yer tutucuları değiştirin. -->
+**İki bulutta da gerçek harcama 0.**
 
-| Azure Cost Management | Google Cloud Billing |
-| --- | --- |
-| _[Ekran görüntüsü buraya eklenecek: `docs/cost-azure.png`]_ | _[Ekran görüntüsü buraya eklenecek: `docs/cost-gcp.png`]_ |
+> **Not:**
+> - Ekran görüntüleri **13 Aralık 2026, 19:40**'ta alındı.
+> - Bulut sağlayıcılarının maliyet verileri **8–24 saat gecikmeli** gelir; bu yüzden aynı günün kullanımı
+>   görüntülere henüz yansımamış olabilir.
+> - Beklenen tutar yine de yukarıdaki tahmine göre ≈ 0 $.
+
+**Azure — Cost Management** (abonelik, Aralık 2026, birikimli): *No cost reported during this period.*
+
+![Azure Cost Management: Aralık 2026 için raporlanan maliyet yok](docs/cost-azure.png)
+
+**Google Cloud — Billing** (1–13 Aralık 2026): TRY 0,00; Free Trial kredisinin tamamı duruyor.
+
+![Google Cloud Billing: 1–13 Aralık 2026 harcaması TRY 0,00](docs/cost-gcp.png)
 
 ## Katkılar
 
